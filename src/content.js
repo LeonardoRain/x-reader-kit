@@ -84,13 +84,26 @@
     return btn;
   }
 
-  function renderContainer(container, isProfileHeader) {
+  function findRowContainer(anchor, boundary) {
+    let node = anchor ? anchor.parentElement : null;
+    while (node && node !== boundary) {
+      const cs = window.getComputedStyle(node);
+      if (cs.display.includes("flex") && cs.flexDirection === "row") {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function renderContainer(container, mode) {
     const handle = extractHandleFromContainer(container);
     if (!handle) return;
 
     const entry = aliasMap[handle];
     const existingBadge = container.querySelector("[data-x-alias-badge]");
     const existingAdd = container.querySelector("[data-x-alias-add]");
+    const existingRow = container.querySelector("[data-x-alias-profile-row]");
 
     if (entry) {
       if (existingAdd) existingAdd.remove();
@@ -104,29 +117,42 @@
         return;
       }
       if (existingBadge) existingBadge.remove();
+      if (existingRow) existingRow.remove();
 
       const badge = createBadgeElement(handle, entry);
-      const anchor = findInsertAnchor(container);
-      const anchorLink = anchor ? anchor.closest('a[href^="/"]') : null;
-      if (!isProfileHeader && anchorLink && anchorLink.parentElement && container.contains(anchorLink.parentElement)) {
-        anchorLink.parentElement.insertBefore(badge, anchorLink.nextSibling);
-      } else if (anchor && anchor.parentElement) {
-        anchor.parentElement.insertBefore(badge, anchor.nextSibling);
-      } else {
+      if (mode === "tweet") {
+        // [data-testid="User-Name"] is already a flex-row (align-items: center)
         container.appendChild(badge);
+      } else if (mode === "profile") {
+        const row = document.createElement("div");
+        row.className = "x-alias-profile-row";
+        row.dataset.xAliasProfileRow = handle;
+        badge.style.marginLeft = "0";
+        row.appendChild(badge);
+        container.appendChild(row);
+      } else {
+        const anchor = findInsertAnchor(container);
+        const rowContainer = findRowContainer(anchor, container);
+        if (rowContainer) {
+          rowContainer.appendChild(badge);
+        } else {
+          container.appendChild(badge);
+        }
       }
     } else {
       if (existingBadge) existingBadge.remove();
-      if (isProfileHeader) {
+      if (existingRow && !existingAdd) existingRow.remove();
+      if (mode === "profile") {
         if (existingAdd && existingAdd.dataset.xAliasAdd === handle) return;
         if (existingAdd) existingAdd.remove();
+        if (existingRow) existingRow.remove();
+        const row = document.createElement("div");
+        row.className = "x-alias-profile-row";
+        row.dataset.xAliasProfileRow = handle;
         const addBtn = createAddButton(handle);
-        const anchor = findInsertAnchor(container);
-        if (anchor && anchor.parentElement) {
-          anchor.parentElement.insertBefore(addBtn, anchor.nextSibling);
-        } else {
-          container.appendChild(addBtn);
-        }
+        addBtn.style.marginLeft = "0";
+        row.appendChild(addBtn);
+        container.appendChild(row);
       } else if (existingAdd) {
         existingAdd.remove();
       }
@@ -142,19 +168,19 @@
       // Tweet author headers
       const tweetNames = document.querySelectorAll('[data-testid="User-Name"]');
       for (const el of tweetNames) {
-        renderContainer(el, false);
+        renderContainer(el, "tweet");
       }
 
       // Profile page header
       const profileNames = document.querySelectorAll('[data-testid="UserName"]');
       for (const el of profileNames) {
-        renderContainer(el, true);
+        renderContainer(el, "profile");
       }
 
       // Following / search / suggestion user cells
       const userCells = document.querySelectorAll('[data-testid="UserCell"]');
       for (const el of userCells) {
-        renderContainer(el, false);
+        renderContainer(el, "cell");
       }
     } finally {
       isMutating = false;
@@ -323,6 +349,7 @@
           return (
             !n.hasAttribute("data-x-alias-badge") &&
             !n.hasAttribute("data-x-alias-add") &&
+            !n.hasAttribute("data-x-alias-profile-row") &&
             !n.classList.contains("x-alias-modal-backdrop")
           );
         });

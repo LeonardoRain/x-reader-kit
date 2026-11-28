@@ -93,6 +93,12 @@ html.x-alias-dark .x-alias-cat-teal {
   border-color: rgba(94, 234, 212, 0.35);
 }
 
+.x-alias-profile-row {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+
 /* Subtle "+ 备注" button shown on profile pages without an alias yet */
 .x-alias-add-btn {
   display: inline-flex;
