@@ -435,3 +435,46 @@ body {
   cursor: pointer;
   flex-shrink: 0;
 }
+
+.setting-card {
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.setting-input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  outline: none;
+  font-family: inherit;
+}
+
+.setting-input:focus {
+  border-color: #0284c7;
+}
+
+.ai-config-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-config-fields[hidden] {
+  display: none;
+}
+
+.setting-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

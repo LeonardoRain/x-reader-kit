@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const Presets = require("../src/presets.js");
 const Metrics = require("../src/metrics.js");
 const Filter = require("../src/filter.js");
+const Translate = require("../src/translate.js");
 const Storage = require("../src/storage.js");
 
 test("presets contain all 67 expected accounts with valid categories and non-empty labels", () => {
@@ -170,4 +171,32 @@ test("storage: sanitizeSettings and mergeHotPosts work cleanly", () => {
   assert.equal(merged.length, 2);
   assert.equal(merged[0].url, "https://x.com/b/status/2");
   assert.equal(merged[1].views, 5000);
+});
+
+test("translate: needsTranslation distinguishes English posts from Chinese posts with tech terms", () => {
+  assert.equal(
+    Translate.needsTranslation("It feels almost inevitable to me that there are a few more big steps in AI progress."),
+    true
+  );
+  assert.equal(
+    Translate.needsTranslation("今天研究了一下 Claude Code 和 Codex 的 MCP 架构对比，太强了！"),
+    false
+  );
+  assert.equal(Translate.needsTranslation("https://example.com @sama #AI"), false);
+  assert.equal(Translate.needsTranslation("Yes!"), false);
+});
+
+test("translate: parseGoogleTranslateResponse joins translated segments cleanly", () => {
+  const sample = [
+    [
+      ["对我来说这几乎是不可避免的，", "It feels almost inevitable to me,", null, null, 1],
+      ["AI 在推理方面还有几大步要走。", "AI has a few big steps in reasoning.", null, null, 1]
+    ],
+    null,
+    "en"
+  ];
+  assert.equal(
+    Translate.parseGoogleTranslateResponse(sample),
+    "对我来说这几乎是不可避免的，AI 在推理方面还有几大步要走。"
+  );
 });

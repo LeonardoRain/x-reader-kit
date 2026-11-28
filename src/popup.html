@@ -78,6 +78,32 @@
 
         <label class="setting-row">
           <div class="setting-info">
+            <div class="setting-title">信息流外语推文一键翻译</div>
+            <div class="setting-desc">在外层列表的非中文推文下方显示「译 · 翻译」按钮，点击原地展开中文译文</div>
+          </div>
+          <input type="checkbox" id="toggleTranslate" />
+        </label>
+
+        <div class="setting-card">
+          <div class="setting-title">翻译引擎配置（默认 0 配置）</div>
+          <div class="setting-desc">默认使用免费 Google 翻译，无需 Key；以后拿到 AI API Key 可随时切到 AI 精翻。</div>
+          <select id="selectTranslateProvider" class="setting-input">
+            <option value="google">默认 · Google 免费翻译（0 配置）</option>
+            <option value="ai">AI 精翻 · OpenAI 兼容 API（预留）</option>
+          </select>
+          <div id="aiConfigFields" class="ai-config-fields" hidden>
+            <input id="inputAiBaseUrl" class="setting-input" type="text" placeholder="Base URL（如 https://api.openai.com/v1）" />
+            <input id="inputAiModel" class="setting-input" type="text" placeholder="模型名（如 gpt-4o-mini / deepseek-chat）" />
+            <input id="inputAiApiKey" class="setting-input" type="password" placeholder="API Key（仅保存在本机浏览器）" />
+          </div>
+          <div class="setting-card-footer">
+            <span id="translateConfigStatus" class="status-msg"></span>
+            <button id="btnSaveTranslateConfig" type="button" class="primary-btn">保存翻译配置</button>
+          </div>
+        </div>
+
+        <label class="setting-row">
+          <div class="setting-info">
             <div class="setting-title">推文浏览流速徽标</div>
             <div class="setting-desc">显示每小时浏览速度（1K/h 橙红，10K/h 实心红），一眼识别起量热帖</div>
           </div>

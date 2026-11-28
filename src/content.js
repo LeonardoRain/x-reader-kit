@@ -3,6 +3,7 @@
   const Storage = globalThis.XAliasStorage;
   const Metrics = globalThis.XReaderMetrics;
   const Filter = globalThis.XReaderFilter;
+  const Translate = globalThis.XReaderTranslate;
 
   const RESERVED_ROUTES = new Set([
     "home", "explore", "notifications", "messages", "i", "search",
@@ -28,6 +29,9 @@
   // Local hot-posts buffer (debounced flush to chrome.storage.local)
   const pendingHotPosts = new Map();
   let hotFlushTimer = null;
+
+  // In-memory translation cache (tweetText -> { translated, providerLabel })
+  const translationCache = new Map();
 
   function syncThemeClass() {
     const bg = window.getComputedStyle(document.body).backgroundColor || "";
@@ -405,9 +409,122 @@
     }
   }
 
+  function renderTweetTranslation(article, tweetTextEl, rawText) {
+    const existingWrap = article.querySelector("[data-x-reader-el='translate-wrap']");
+    if (!settings.enableTranslate || !tweetTextEl || !Translate || !Translate.needsTranslation(rawText)) {
+      if (existingWrap) existingWrap.remove();
+      return;
+    }
+
+    if (existingWrap && existingWrap.dataset.xReaderTextLen === String(rawText.length)) {
+      return;
+    }
+    if (existingWrap) existingWrap.remove();
+
+    const wrap = document.createElement("div");
+    wrap.className = "x-reader-translate-wrap";
+    wrap.dataset.xReaderEl = "translate-wrap";
+    wrap.dataset.xReaderTextLen = String(rawText.length);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "x-reader-translate-btn";
+    btn.textContent = "译 · 翻译";
+
+    const resultBox = document.createElement("div");
+    resultBox.className = "x-reader-translate-box";
+    resultBox.hidden = true;
+
+    let expanded = false;
+    let loading = false;
+
+    const showResult = (translated, providerLabel) => {
+      resultBox.textContent = "";
+      const head = document.createElement("div");
+      head.className = "x-reader-translate-meta";
+      head.textContent = providerLabel || "译文";
+      const body = document.createElement("div");
+      body.className = "x-reader-translate-text";
+      body.textContent = translated;
+      resultBox.appendChild(head);
+      resultBox.appendChild(body);
+      resultBox.hidden = false;
+      expanded = true;
+      btn.textContent = "收起译文";
+    };
+
+    const showError = (msg) => {
+      resultBox.textContent = "";
+      const err = document.createElement("div");
+      err.className = "x-reader-translate-error";
+      err.textContent = `翻译失败：${msg}`;
+      resultBox.appendChild(err);
+      resultBox.hidden = false;
+      expanded = true;
+      btn.textContent = "重试翻译";
+    };
+
+    // If already cached in this session, keep button ready for instant toggle
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (loading) return;
+
+      if (expanded && !resultBox.querySelector(".x-reader-translate-error")) {
+        resultBox.hidden = true;
+        expanded = false;
+        btn.textContent = "译 · 展开译文";
+        return;
+      }
+
+      const cached = translationCache.get(rawText);
+      if (cached) {
+        showResult(cached.translated, cached.providerLabel);
+        return;
+      }
+
+      loading = true;
+      btn.textContent = "翻译中...";
+      btn.disabled = true;
+
+      chrome.runtime.sendMessage(
+        { type: "X_READER_TRANSLATE", text: rawText },
+        (response) => {
+          loading = false;
+          btn.disabled = false;
+          if (chrome.runtime.lastError) {
+            showError("扩展后台未响应，请刷新页面后重试");
+            return;
+          }
+          if (!response || !response.ok) {
+            showError((response && response.error) || "未知错误");
+            return;
+          }
+          translationCache.set(rawText, {
+            translated: response.translated,
+            providerLabel: response.providerLabel
+          });
+          showResult(response.translated, response.providerLabel);
+        }
+      );
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(resultBox);
+
+    if (tweetTextEl.parentElement) {
+      tweetTextEl.parentElement.insertBefore(wrap, tweetTextEl.nextSibling);
+    }
+  }
+
   function renderTweetEnhancements(article, profileHandle, profileMedian, currentStatusId) {
     const data = extractTweetMetrics(article);
     if (!data || !data.userNameEl) return;
+
+    // 0. Inline translation button for non-Chinese posts
+    const tweetTextEl = article.querySelector('[data-testid="tweetText"]');
+    const rawTweetText = tweetTextEl ? (tweetTextEl.innerText || "").trim() : "";
+    renderTweetTranslation(article, tweetTextEl, rawTweetText);
 
     // 1. Velocity & Viral Multiple badges
     const existingMetric = data.userNameEl.querySelector("[data-x-reader-el='metric']");

@@ -23,10 +23,18 @@
     btnClearHot: document.getElementById("btnClearHot"),
     hotList: document.getElementById("hotList"),
     toggleAliasBadges: document.getElementById("toggleAliasBadges"),
+    toggleTranslate: document.getElementById("toggleTranslate"),
     toggleVelocity: document.getElementById("toggleVelocity"),
     toggleProfileInsights: document.getElementById("toggleProfileInsights"),
     toggleCommentFilter: document.getElementById("toggleCommentFilter"),
-    toggleHotPostCapture: document.getElementById("toggleHotPostCapture")
+    toggleHotPostCapture: document.getElementById("toggleHotPostCapture"),
+    selectTranslateProvider: document.getElementById("selectTranslateProvider"),
+    aiConfigFields: document.getElementById("aiConfigFields"),
+    inputAiBaseUrl: document.getElementById("inputAiBaseUrl"),
+    inputAiModel: document.getElementById("inputAiModel"),
+    inputAiApiKey: document.getElementById("inputAiApiKey"),
+    btnSaveTranslateConfig: document.getElementById("btnSaveTranslateConfig"),
+    translateConfigStatus: document.getElementById("translateConfigStatus")
   };
 
   let aliasMap = {};
@@ -228,10 +236,17 @@
 
   function renderSettings() {
     els.toggleAliasBadges.checked = settings.enableAliasBadges;
+    els.toggleTranslate.checked = settings.enableTranslate;
     els.toggleVelocity.checked = settings.enableVelocity;
     els.toggleProfileInsights.checked = settings.enableProfileInsights;
     els.toggleCommentFilter.checked = settings.enableCommentFilter;
     els.toggleHotPostCapture.checked = settings.enableHotPostCapture;
+
+    els.selectTranslateProvider.value = settings.translateProvider || "google";
+    els.inputAiBaseUrl.value = settings.aiBaseUrl || "https://api.openai.com/v1";
+    els.inputAiModel.value = settings.aiModel || "gpt-4o-mini";
+    els.inputAiApiKey.value = settings.aiApiKey || "";
+    els.aiConfigFields.hidden = els.selectTranslateProvider.value !== "ai";
   }
 
   async function bindSettingToggle(el, key) {
@@ -333,10 +348,47 @@
     });
 
     bindSettingToggle(els.toggleAliasBadges, "enableAliasBadges");
+    bindSettingToggle(els.toggleTranslate, "enableTranslate");
     bindSettingToggle(els.toggleVelocity, "enableVelocity");
     bindSettingToggle(els.toggleProfileInsights, "enableProfileInsights");
     bindSettingToggle(els.toggleCommentFilter, "enableCommentFilter");
     bindSettingToggle(els.toggleHotPostCapture, "enableHotPostCapture");
+
+    els.selectTranslateProvider.addEventListener("change", () => {
+      els.aiConfigFields.hidden = els.selectTranslateProvider.value !== "ai";
+    });
+
+    els.btnSaveTranslateConfig.addEventListener("click", async () => {
+      const provider = els.selectTranslateProvider.value;
+      const aiBaseUrl = els.inputAiBaseUrl.value.trim() || "https://api.openai.com/v1";
+      const aiModel = els.inputAiModel.value.trim() || "gpt-4o-mini";
+      const aiApiKey = els.inputAiApiKey.value.trim();
+
+      if (provider === "ai" && !aiApiKey) {
+        els.translateConfigStatus.textContent = "请先填写 API Key，或切回默认 Google 翻译";
+        els.translateConfigStatus.classList.add("error");
+        return;
+      }
+
+      if (provider === "ai" && typeof chrome !== "undefined" && chrome.permissions) {
+        try {
+          const origin = new URL(aiBaseUrl).origin + "/*";
+          await chrome.permissions.request({ origins: [origin] });
+        } catch {
+          // Ignore invalid URL origin request; background fetch will report clearly
+        }
+      }
+
+      settings = await Storage.saveSettings({
+        translateProvider: provider,
+        aiBaseUrl,
+        aiModel,
+        aiApiKey
+      });
+      els.translateConfigStatus.classList.remove("error");
+      els.translateConfigStatus.textContent =
+        provider === "ai" ? `已切换为 AI 精翻 (${aiModel})` : "已保存（默认 Google 免费翻译）";
+    });
   }
 
   init();

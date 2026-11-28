@@ -511,3 +511,84 @@ html.x-alias-dark .x-reader-hc-desc {
   border-top: 1px solid rgba(148, 163, 184, 0.2);
   padding-top: 6px;
 }
+
+/* Inline timeline translation */
+.x-reader-translate-wrap {
+  margin-top: 5px;
+  margin-bottom: 2px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+}
+
+.x-reader-translate-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(29, 155, 240, 0.28);
+  background: transparent;
+  color: #1d9bf0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 19px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+  font-family: inherit;
+}
+
+.x-reader-translate-btn:hover {
+  background: rgba(29, 155, 240, 0.1);
+  border-color: rgba(29, 155, 240, 0.5);
+}
+
+.x-reader-translate-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+html.x-alias-dark .x-reader-translate-btn {
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.28);
+}
+
+html.x-alias-dark .x-reader-translate-btn:hover {
+  background: rgba(125, 211, 252, 0.12);
+}
+
+.x-reader-translate-box {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border-left: 3px solid #1d9bf0;
+  background: rgba(29, 155, 240, 0.06);
+  color: #0f1419;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+html.x-alias-dark .x-reader-translate-box {
+  background: rgba(56, 189, 248, 0.09);
+  border-left-color: #38bdf8;
+  color: #e7e9ea;
+}
+
+.x-reader-translate-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0284c7;
+  margin-bottom: 3px;
+}
+
+html.x-alias-dark .x-reader-translate-meta {
+  color: #7dd3fc;
+}
+
+.x-reader-translate-error {
+  font-size: 12px;
+  color: #dc2626;
+}
+
+html.x-alias-dark .x-reader-translate-error {
+  color: #fca5a5;
+}

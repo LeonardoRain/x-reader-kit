@@ -10,10 +10,15 @@
 
   const DEFAULT_SETTINGS = {
     enableAliasBadges: true,
+    enableTranslate: true,
     enableVelocity: true,
     enableProfileInsights: true,
     enableCommentFilter: true,
-    enableHotPostCapture: true
+    enableHotPostCapture: true,
+    translateProvider: "google",
+    aiBaseUrl: "https://api.openai.com/v1",
+    aiModel: "gpt-4o-mini",
+    aiApiKey: ""
   };
 
   const VALID_CATEGORIES = new Set([
@@ -162,10 +167,30 @@
   function sanitizeSettings(raw) {
     const res = { ...DEFAULT_SETTINGS };
     if (!raw || typeof raw !== "object") return res;
-    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    const boolKeys = [
+      "enableAliasBadges",
+      "enableTranslate",
+      "enableVelocity",
+      "enableProfileInsights",
+      "enableCommentFilter",
+      "enableHotPostCapture"
+    ];
+    for (const key of boolKeys) {
       if (typeof raw[key] === "boolean") {
         res[key] = raw[key];
       }
+    }
+    if (raw.translateProvider === "google" || raw.translateProvider === "ai") {
+      res.translateProvider = raw.translateProvider;
+    }
+    if (typeof raw.aiBaseUrl === "string" && raw.aiBaseUrl.trim()) {
+      res.aiBaseUrl = raw.aiBaseUrl.trim().slice(0, 200);
+    }
+    if (typeof raw.aiModel === "string" && raw.aiModel.trim()) {
+      res.aiModel = raw.aiModel.trim().slice(0, 80);
+    }
+    if (typeof raw.aiApiKey === "string") {
+      res.aiApiKey = raw.aiApiKey.trim().slice(0, 256);
     }
     return res;
   }
