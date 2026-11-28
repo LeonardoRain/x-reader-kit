@@ -53,10 +53,47 @@
     return blocks;
   }
 
+  function buildFallbackSummary(clip) {
+    const base = String(clip.summary || clip.translated || clip.text || "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!base) return "";
+    return base.length > 140 ? `${base.slice(0, 140)}…` : base;
+  }
+
+  function makePropertyValue(propType, value, linkUrl) {
+    const str = String(value || "").trim();
+    if (!str) return null;
+    if (propType === "url") {
+      return { url: linkUrl || str };
+    }
+    if (propType === "title") {
+      return {
+        title: [
+          {
+            type: "text",
+            text: linkUrl ? { content: str.slice(0, 200), link: { url: linkUrl } } : { content: str.slice(0, 200) }
+          }
+        ]
+      };
+    }
+    // Default rich_text
+    return {
+      rich_text: [
+        {
+          type: "text",
+          text: linkUrl ? { content: str.slice(0, 1900), link: { url: linkUrl } } : { content: str.slice(0, 1900) }
+        }
+      ]
+    };
+  }
+
   /**
    * Build a Notion POST /v1/pages payload for clipping an X post.
+   * Optional dbSchema: { properties: { [propName]: { type: "title" | "rich_text" | "url" | ... } } }
    */
-  function buildNotionPagePayload(clip, config) {
+  function buildNotionPagePayload(clip, config, dbSchema = null) {
     const parentId = extractNotionId(config.notionTargetId || "");
     if (!parentId) {
       throw new Error("无效的 Notion 目标页面/数据库 ID，请检查配置");
@@ -64,27 +101,52 @@
 
     const handle = clip.handle ? `@${clip.handle}` : "X 用户";
     const authorLabel = clip.aliasLabel ? `${handle} (${clip.aliasLabel})` : handle;
-    const firstLine = String(clip.translated || clip.text || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 56);
+    const summaryText = buildFallbackSummary(clip);
+    const firstLine = summaryText.slice(0, 56);
     const pageTitle = firstLine ? `${authorLabel}: ${firstLine}` : `${authorLabel} 的 X 推文`;
 
     const isDatabase = config.notionParentType === "database";
     const parent = isDatabase ? { database_id: parentId } : { page_id: parentId };
-    const titlePropName = (config.notionTitleProp || "Name").trim() || "Name";
+    const schemaProps = (dbSchema && dbSchema.properties) || {};
 
-    const properties = isDatabase
-      ? {
-          [titlePropName]: {
-            title: [{ type: "text", text: { content: pageTitle } }]
-          }
+    let properties;
+    if (isDatabase) {
+      properties = {};
+      // Resolve title property name (prefer configured, fallback to schema title prop, else "Name")
+      let titlePropName = (config.notionTitleProp || "").trim();
+      if (!titlePropName || (Object.keys(schemaProps).length > 0 && !schemaProps[titlePropName])) {
+        const detectedTitle = Object.entries(schemaProps).find(([, v]) => v && v.type === "title");
+        titlePropName = detectedTitle ? detectedTitle[0] : (titlePropName || "Name");
+      }
+
+      const summaryPropName = (config.notionSummaryProp || "").trim();
+      const urlPropName = (config.notionUrlProp || "").trim();
+      const titleIsLinkColumn = !urlPropName && /(链接|url|link)/i.test(titlePropName);
+
+      if (titleIsLinkColumn && clip.url) {
+        properties[titlePropName] = makePropertyValue("title", clip.url, clip.url);
+      } else {
+        properties[titlePropName] = makePropertyValue("title", pageTitle);
+      }
+
+      if (summaryPropName && summaryPropName !== titlePropName && summaryText) {
+        const sType = (schemaProps[summaryPropName] && schemaProps[summaryPropName].type) || "rich_text";
+        const val = makePropertyValue(sType, summaryText);
+        if (val) properties[summaryPropName] = val;
+      }
+
+      if (urlPropName && urlPropName !== titlePropName && clip.url) {
+        const uType = (schemaProps[urlPropName] && schemaProps[urlPropName].type) || "url";
+        const val = makePropertyValue(uType, clip.url, clip.url);
+        if (val) properties[urlPropName] = val;
+      }
+    } else {
+      properties = {
+        title: {
+          title: [{ type: "text", text: { content: pageTitle } }]
         }
-      : {
-          title: {
-            title: [{ type: "text", text: { content: pageTitle } }]
-          }
-        };
+      };
+    }
 
     const metaParts = [
       `作者：${clip.authorName ? `${clip.authorName} ` : ""}${handle}`,

@@ -141,7 +141,11 @@
           </select>
           <input id="inputNotionToken" class="setting-input" type="password" placeholder="Notion Integration Token（ntn_... 或 secret_...）" />
           <input id="inputNotionTargetId" class="setting-input" type="text" placeholder="目标页面/数据库链接或 32 位 ID" />
-          <input id="inputNotionTitleProp" class="setting-input" type="text" placeholder="数据库标题列名（默认 Name）" hidden />
+          <div id="notionDbFields" class="ai-config-fields" hidden>
+            <input id="inputNotionTitleProp" class="setting-input" type="text" placeholder="标题列名 Aa（如 帖子链接 或 Name）" />
+            <input id="inputNotionSummaryProp" class="setting-input" type="text" placeholder="内容概括列名（可选，如 概览）" />
+            <input id="inputNotionUrlProp" class="setting-input" type="text" placeholder="单独链接列名（可选；若标题列已是链接则留空）" />
+          </div>
           <div class="setting-card-footer">
             <span id="notionConfigStatus" class="status-msg"></span>
             <button id="btnSaveNotionConfig" type="button" class="primary-btn">保存 Notion 配置</button>

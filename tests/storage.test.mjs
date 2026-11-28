@@ -243,9 +243,27 @@ test("notion: buildNotionPagePayload creates valid page and database payloads wi
   assert.match(calloutBlock.callout.icon.emoji, emojiRe);
 
   const dbPayload = Notion.buildNotionPagePayload(
-    { handle: "dotey", text: "测试数据库归档", url: "https://x.com/dotey/status/456" },
-    { notionParentType: "database", notionTargetId: "41a83fd1f97d819b9581c3d00e7c5224", notionTitleProp: "标题" }
+    {
+      handle: "dotey",
+      text: "测试数据库归档正文内容",
+      summary: "一句话总结：测试数据库归档",
+      url: "https://x.com/dotey/status/456"
+    },
+    {
+      notionParentType: "database",
+      notionTargetId: "42683fd1f97d80a08c86fdc009039710",
+      notionTitleProp: "帖子链接",
+      notionSummaryProp: "概览"
+    },
+    {
+      properties: {
+        "帖子链接": { type: "title" },
+        "概览": { type: "rich_text" }
+      }
+    }
   );
-  assert.equal(dbPayload.parent.database_id, "41a83fd1-f97d-819b-9581-c3d00e7c5224");
-  assert.ok(dbPayload.properties["标题"]);
+  assert.equal(dbPayload.parent.database_id, "42683fd1-f97d-80a0-8c86-fdc009039710");
+  assert.equal(dbPayload.properties["帖子链接"].title[0].text.content, "https://x.com/dotey/status/456");
+  assert.equal(dbPayload.properties["帖子链接"].title[0].text.link.url, "https://x.com/dotey/status/456");
+  assert.equal(dbPayload.properties["概览"].rich_text[0].text.content, "一句话总结：测试数据库归档");
 });

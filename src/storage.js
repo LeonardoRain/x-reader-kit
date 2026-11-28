@@ -25,7 +25,9 @@
     notionToken: "",
     notionTargetId: "",
     notionParentType: "page",
-    notionTitleProp: "Name"
+    notionTitleProp: "Name",
+    notionSummaryProp: "",
+    notionUrlProp: ""
   };
 
   const VALID_CATEGORIES = new Set([
@@ -213,6 +215,12 @@
     }
     if (typeof raw.notionTitleProp === "string" && raw.notionTitleProp.trim()) {
       res.notionTitleProp = raw.notionTitleProp.trim().slice(0, 60);
+    }
+    if (typeof raw.notionSummaryProp === "string") {
+      res.notionSummaryProp = raw.notionSummaryProp.trim().slice(0, 60);
+    }
+    if (typeof raw.notionUrlProp === "string") {
+      res.notionUrlProp = raw.notionUrlProp.trim().slice(0, 60);
     }
     return res;
   }

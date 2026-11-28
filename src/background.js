@@ -62,12 +62,80 @@ async function translateViaAI(text, config) {
   };
 }
 
+const dbSchemaCache = new Map();
+
+async function fetchDatabaseSchema(databaseId, token) {
+  if (dbSchemaCache.has(databaseId)) return dbSchemaCache.get(databaseId);
+  const res = await fetch(`https://api.notion.com/v1/databases/${databaseId}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Notion-Version": "2022-06-28"
+    }
+  });
+  if (!res.ok) return null;
+  const schema = await res.json().catch(() => null);
+  if (schema && schema.properties) {
+    dbSchemaCache.set(databaseId, schema);
+  }
+  return schema;
+}
+
+async function summarizeViaAI(text, settings) {
+  const baseUrl = (settings.aiBaseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const model = settings.aiModel || "gemini-3.5-flash-lite";
+  const apiKey = (settings.aiApiKey || "").trim();
+  if (!apiKey || !text) return "";
+
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content: "用一句简洁的简体中文（30~60字）概括这条 X 推文的核心观点或信息，不要加引号、前缀或多余解释。"
+        },
+        { role: "user", content: text.slice(0, 2000) }
+      ]
+    })
+  });
+  if (!res.ok) return "";
+  const data = await res.json().catch(() => ({}));
+  return data?.choices?.[0]?.message?.content?.trim() || "";
+}
+
 async function clipToNotion(clip, settings) {
   const token = (settings.notionToken || "").trim();
   if (!token) {
     throw new Error("请先在扩展「功能开关」中配置 Notion Token 和目标页面链接");
   }
-  const payload = Notion.buildNotionPagePayload(clip, settings);
+
+  const enrichedClip = { ...clip };
+  // If user configured a summary column and has an AI API key, generate a concise AI summary
+  if (settings.notionSummaryProp && settings.aiApiKey && (clip.translated || clip.text)) {
+    try {
+      const aiSummary = await summarizeViaAI(clip.translated || clip.text, settings);
+      if (aiSummary) enrichedClip.summary = aiSummary;
+    } catch {
+      // Fallback to text snippet automatically
+    }
+  }
+
+  let dbSchema = null;
+  if (settings.notionParentType === "database") {
+    const dbId = Notion.extractNotionId(settings.notionTargetId || "");
+    if (dbId) {
+      dbSchema = await fetchDatabaseSchema(dbId, token).catch(() => null);
+    }
+  }
+
+  const payload = Notion.buildNotionPagePayload(enrichedClip, settings, dbSchema);
 
   const res = await fetch("https://api.notion.com/v1/pages", {
     method: "POST",

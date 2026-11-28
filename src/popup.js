@@ -39,9 +39,12 @@
     btnSaveTranslateConfig: document.getElementById("btnSaveTranslateConfig"),
     translateConfigStatus: document.getElementById("translateConfigStatus"),
     selectNotionParentType: document.getElementById("selectNotionParentType"),
+    notionDbFields: document.getElementById("notionDbFields"),
     inputNotionToken: document.getElementById("inputNotionToken"),
     inputNotionTargetId: document.getElementById("inputNotionTargetId"),
     inputNotionTitleProp: document.getElementById("inputNotionTitleProp"),
+    inputNotionSummaryProp: document.getElementById("inputNotionSummaryProp"),
+    inputNotionUrlProp: document.getElementById("inputNotionUrlProp"),
     btnSaveNotionConfig: document.getElementById("btnSaveNotionConfig"),
     notionConfigStatus: document.getElementById("notionConfigStatus")
   };
@@ -282,7 +285,9 @@
     els.inputNotionToken.value = settings.notionToken || "";
     els.inputNotionTargetId.value = settings.notionTargetId || "";
     els.inputNotionTitleProp.value = settings.notionTitleProp || "Name";
-    els.inputNotionTitleProp.hidden = els.selectNotionParentType.value !== "database";
+    els.inputNotionSummaryProp.value = settings.notionSummaryProp || "";
+    els.inputNotionUrlProp.value = settings.notionUrlProp || "";
+    els.notionDbFields.hidden = els.selectNotionParentType.value !== "database";
   }
 
   async function bindSettingToggle(el, key) {
@@ -394,7 +399,7 @@
     bindSettingToggle(els.toggleHotPostCapture, "enableHotPostCapture");
 
     els.selectNotionParentType.addEventListener("change", () => {
-      els.inputNotionTitleProp.hidden = els.selectNotionParentType.value !== "database";
+      els.notionDbFields.hidden = els.selectNotionParentType.value !== "database";
     });
 
     els.btnSaveNotionConfig.addEventListener("click", async () => {
@@ -402,6 +407,8 @@
       const notionToken = els.inputNotionToken.value.trim();
       const notionTargetId = els.inputNotionTargetId.value.trim();
       const notionTitleProp = els.inputNotionTitleProp.value.trim() || "Name";
+      const notionSummaryProp = els.inputNotionSummaryProp.value.trim();
+      const notionUrlProp = els.inputNotionUrlProp.value.trim();
 
       if (!notionToken || !notionTargetId) {
         els.notionConfigStatus.textContent = "请同时填写 Token 和目标页面/数据库链接";
@@ -413,7 +420,9 @@
         notionParentType,
         notionToken,
         notionTargetId,
-        notionTitleProp
+        notionTitleProp,
+        notionSummaryProp,
+        notionUrlProp
       });
       els.notionConfigStatus.classList.remove("error");
       els.notionConfigStatus.textContent = "✓ Notion 配置已保存";
