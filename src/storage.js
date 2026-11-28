@@ -11,6 +11,9 @@
   const DEFAULT_SETTINGS = {
     enableAliasBadges: true,
     enableTranslate: true,
+    enableNotionClip: true,
+    enableCleanSidebar: true,
+    enableAdFilter: true,
     enableVelocity: true,
     enableProfileInsights: true,
     enableCommentFilter: true,
@@ -18,7 +21,11 @@
     translateProvider: "google",
     aiBaseUrl: "https://api.openai.com/v1",
     aiModel: "gpt-4o-mini",
-    aiApiKey: ""
+    aiApiKey: "",
+    notionToken: "",
+    notionTargetId: "",
+    notionParentType: "page",
+    notionTitleProp: "Name"
   };
 
   const VALID_CATEGORIES = new Set([
@@ -170,6 +177,9 @@
     const boolKeys = [
       "enableAliasBadges",
       "enableTranslate",
+      "enableNotionClip",
+      "enableCleanSidebar",
+      "enableAdFilter",
       "enableVelocity",
       "enableProfileInsights",
       "enableCommentFilter",
@@ -191,6 +201,18 @@
     }
     if (typeof raw.aiApiKey === "string") {
       res.aiApiKey = raw.aiApiKey.trim().slice(0, 256);
+    }
+    if (typeof raw.notionToken === "string") {
+      res.notionToken = raw.notionToken.trim().slice(0, 256);
+    }
+    if (typeof raw.notionTargetId === "string") {
+      res.notionTargetId = raw.notionTargetId.trim().slice(0, 256);
+    }
+    if (raw.notionParentType === "page" || raw.notionParentType === "database") {
+      res.notionParentType = raw.notionParentType;
+    }
+    if (typeof raw.notionTitleProp === "string" && raw.notionTitleProp.trim()) {
+      res.notionTitleProp = raw.notionTitleProp.trim().slice(0, 60);
     }
     return res;
   }

@@ -110,6 +110,46 @@
 
         <label class="setting-row">
           <div class="setting-info">
+            <div class="setting-title">隐藏右侧热搜、订阅与推荐关注</div>
+            <div class="setting-desc">净化右侧栏干扰卡片（保留搜索框），打造沉浸式阅读界面</div>
+          </div>
+          <input type="checkbox" id="toggleCleanSidebar" />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">过滤推广广告与信息流垃圾帖</div>
+            <div class="setting-desc">自动隐藏官方推广广告贴，并柔和折叠信息流中的黄推/引流/诈骗帖</div>
+          </div>
+          <input type="checkbox" id="toggleAdFilter" />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">一键剪藏推文到 Notion</div>
+            <div class="setting-desc">在每条推文下方显示「📥 存 Notion」，自动附带译文、原图、标签与原帖链接</div>
+          </div>
+          <input type="checkbox" id="toggleNotionClip" />
+        </label>
+
+        <div class="setting-card">
+          <div class="setting-title">Notion 剪藏配置</div>
+          <div class="setting-desc">填入 Integration Token 与目标 Notion 页面/数据库链接（需在目标页 Connections 授权）。</div>
+          <select id="selectNotionParentType" class="setting-input">
+            <option value="page">归档到普通页面下（创建子页面）</option>
+            <option value="database">归档到数据库（新增一条记录）</option>
+          </select>
+          <input id="inputNotionToken" class="setting-input" type="password" placeholder="Notion Integration Token（ntn_... 或 secret_...）" />
+          <input id="inputNotionTargetId" class="setting-input" type="text" placeholder="目标页面/数据库链接或 32 位 ID" />
+          <input id="inputNotionTitleProp" class="setting-input" type="text" placeholder="数据库标题列名（默认 Name）" hidden />
+          <div class="setting-card-footer">
+            <span id="notionConfigStatus" class="status-msg"></span>
+            <button id="btnSaveNotionConfig" type="button" class="primary-btn">保存 Notion 配置</button>
+          </div>
+        </div>
+
+        <label class="setting-row">
+          <div class="setting-info">
             <div class="setting-title">推文浏览流速徽标</div>
             <div class="setting-desc">显示每小时浏览速度（1K/h 橙红，10K/h 实心红），一眼识别起量热帖</div>
           </div>

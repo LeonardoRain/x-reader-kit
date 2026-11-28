@@ -592,3 +592,81 @@ html.x-alias-dark .x-reader-translate-meta {
 html.x-alias-dark .x-reader-translate-error {
   color: #fca5a5;
 }
+
+/* Action row (Translate + Clip to Notion) */
+.x-reader-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.x-reader-clip-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(100, 116, 139, 0.32);
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 19px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  font-family: inherit;
+}
+
+.x-reader-clip-btn:hover {
+  background: rgba(100, 116, 139, 0.1);
+  color: #0f172a;
+}
+
+html.x-alias-dark .x-reader-clip-btn {
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+html.x-alias-dark .x-reader-clip-btn:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+}
+
+.x-reader-clip-btn.saved {
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+html.x-alias-dark .x-reader-clip-btn.saved {
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.4);
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.x-reader-clip-tip {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.x-reader-clip-tip.error {
+  color: #dc2626;
+}
+
+html.x-alias-dark .x-reader-clip-tip.error {
+  color: #fca5a5;
+}
+
+/* Sidebar cleaner & Ad hiding */
+.x-reader-sidebar-hidden,
+.x-reader-ad-hidden {
+  display: none !important;
+}
+
+html.x-reader-clean-sidebar [data-testid="sidebarColumn"] [aria-label*="时间线：趋势"],
+html.x-reader-clean-sidebar [data-testid="sidebarColumn"] [aria-label*="Timeline: Trending"],
+html.x-reader-clean-sidebar [data-testid="sidebarColumn"] aside[aria-label*="推荐关注"],
+html.x-reader-clean-sidebar [data-testid="sidebarColumn"] aside[aria-label*="Who to follow"] {
+  display: none !important;
+}

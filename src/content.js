@@ -32,6 +32,52 @@
 
   // In-memory translation cache (tweetText -> { translated, providerLabel })
   const translationCache = new Map();
+  // In-memory Notion clipped cache (tweetUrl -> notionPageUrl)
+  const notionClippedCache = new Map();
+
+  function isPromotedTweet(article) {
+    // Check leaf spans outside tweetText/User-Name for exact X ad labels ("广告" / "Ad" / "Promoted")
+    const spans = article.querySelectorAll("span");
+    for (const span of spans) {
+      if (span.children.length > 0) continue;
+      if (span.closest('[data-testid="tweetText"], [data-testid="User-Name"], [data-x-reader-el]')) continue;
+      const t = (span.textContent || "").trim();
+      if (t === "广告" || t === "Ad" || t === "Promoted" || t === "推荐广告") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function applySidebarCleaning() {
+    document.documentElement.classList.toggle("x-reader-clean-sidebar", !!settings.enableCleanSidebar);
+    const sidebar = document.querySelector('[data-testid="sidebarColumn"]');
+    if (!sidebar) return;
+
+    // Also mark dynamic sidebar cards (Premium / Trending / Who to follow / Today's News)
+    const sections = sidebar.querySelectorAll("aside, section");
+    for (const sec of sections) {
+      const label = (sec.getAttribute("aria-label") || "").toLowerCase();
+      const text = (sec.innerText || "").slice(0, 80);
+      const isClutter =
+        label.includes("趋势") ||
+        label.includes("trending") ||
+        label.includes("推荐关注") ||
+        label.includes("who to follow") ||
+        label.includes("订阅") ||
+        label.includes("subscribe") ||
+        label.includes("premium") ||
+        text.includes("订阅 Premium") ||
+        text.includes("Subscribe to Premium") ||
+        text.includes("有什么新鲜事") ||
+        text.includes("What’s happening") ||
+        text.includes("Get Grok");
+      if (isClutter) {
+        const card = sec.closest('[data-testid="sidebarColumn"] > div > div > div > div > div') || sec.parentElement || sec;
+        card.classList.toggle("x-reader-sidebar-hidden", !!settings.enableCleanSidebar);
+      }
+    }
+  }
 
   function syncThemeClass() {
     const bg = window.getComputedStyle(document.body).backgroundColor || "";
@@ -409,14 +455,34 @@
     }
   }
 
-  function renderTweetTranslation(article, tweetTextEl, rawText) {
+  function extractTweetImages(article) {
+    const imgs = article.querySelectorAll('img[src*="pbs.twimg.com/media/"]');
+    const urls = [];
+    const seen = new Set();
+    for (const img of imgs) {
+      const src = img.getAttribute("src") || "";
+      if (src && !seen.has(src)) {
+        seen.add(src);
+        urls.push(src);
+      }
+    }
+    return urls;
+  }
+
+  function renderTweetActions(article, tweetTextEl, rawText, data) {
     const existingWrap = article.querySelector("[data-x-reader-el='translate-wrap']");
-    if (!settings.enableTranslate || !tweetTextEl || !Translate || !Translate.needsTranslation(rawText)) {
+    const showTranslate = Boolean(
+      settings.enableTranslate && tweetTextEl && Translate && Translate.needsTranslation(rawText)
+    );
+    const showNotion = Boolean(settings.enableNotionClip && data && data.url && (rawText || article.querySelector('img[src*="pbs.twimg.com/media/"]')));
+
+    if (!showTranslate && !showNotion) {
       if (existingWrap) existingWrap.remove();
       return;
     }
 
-    if (existingWrap && existingWrap.dataset.xReaderTextLen === String(rawText.length)) {
+    const sig = `${showTranslate ? 1 : 0}|${showNotion ? 1 : 0}|${rawText.length}|${data.url || ""}`;
+    if (existingWrap && existingWrap.dataset.xReaderSig === sig) {
       return;
     }
     if (existingWrap) existingWrap.remove();
@@ -424,107 +490,206 @@
     const wrap = document.createElement("div");
     wrap.className = "x-reader-translate-wrap";
     wrap.dataset.xReaderEl = "translate-wrap";
-    wrap.dataset.xReaderTextLen = String(rawText.length);
+    wrap.dataset.xReaderSig = sig;
 
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "x-reader-translate-btn";
-    btn.textContent = "译 · 翻译";
+    const btnRow = document.createElement("div");
+    btnRow.className = "x-reader-action-row";
 
     const resultBox = document.createElement("div");
     resultBox.className = "x-reader-translate-box";
     resultBox.hidden = true;
 
-    let expanded = false;
-    let loading = false;
+    const statusTip = document.createElement("div");
+    statusTip.className = "x-reader-clip-tip";
+    statusTip.hidden = true;
 
-    const showResult = (translated, providerLabel) => {
-      resultBox.textContent = "";
-      const head = document.createElement("div");
-      head.className = "x-reader-translate-meta";
-      head.textContent = providerLabel || "译文";
-      const body = document.createElement("div");
-      body.className = "x-reader-translate-text";
-      body.textContent = translated;
-      resultBox.appendChild(head);
-      resultBox.appendChild(body);
-      resultBox.hidden = false;
-      expanded = true;
-      btn.textContent = "收起译文";
-    };
+    if (showTranslate) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "x-reader-translate-btn";
+      btn.textContent = "译 · 翻译";
 
-    const showError = (msg) => {
-      resultBox.textContent = "";
-      const err = document.createElement("div");
-      err.className = "x-reader-translate-error";
-      err.textContent = `翻译失败：${msg}`;
-      resultBox.appendChild(err);
-      resultBox.hidden = false;
-      expanded = true;
-      btn.textContent = "重试翻译";
-    };
+      let expanded = false;
+      let loading = false;
 
-    // If already cached in this session, keep button ready for instant toggle
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (loading) return;
+      const showResult = (translated, providerLabel) => {
+        resultBox.textContent = "";
+        const head = document.createElement("div");
+        head.className = "x-reader-translate-meta";
+        head.textContent = providerLabel || "译文";
+        const body = document.createElement("div");
+        body.className = "x-reader-translate-text";
+        body.textContent = translated;
+        resultBox.appendChild(head);
+        resultBox.appendChild(body);
+        resultBox.hidden = false;
+        expanded = true;
+        btn.textContent = "收起译文";
+      };
 
-      if (expanded && !resultBox.querySelector(".x-reader-translate-error")) {
-        resultBox.hidden = true;
-        expanded = false;
-        btn.textContent = "译 · 展开译文";
-        return;
-      }
+      const showError = (msg) => {
+        resultBox.textContent = "";
+        const err = document.createElement("div");
+        err.className = "x-reader-translate-error";
+        err.textContent = `翻译失败：${msg}`;
+        resultBox.appendChild(err);
+        resultBox.hidden = false;
+        expanded = true;
+        btn.textContent = "重试翻译";
+      };
 
-      const cached = translationCache.get(rawText);
-      if (cached) {
-        showResult(cached.translated, cached.providerLabel);
-        return;
-      }
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (loading) return;
 
-      loading = true;
-      btn.textContent = "翻译中...";
-      btn.disabled = true;
-
-      chrome.runtime.sendMessage(
-        { type: "X_READER_TRANSLATE", text: rawText },
-        (response) => {
-          loading = false;
-          btn.disabled = false;
-          if (chrome.runtime.lastError) {
-            showError("扩展后台未响应，请刷新页面后重试");
-            return;
-          }
-          if (!response || !response.ok) {
-            showError((response && response.error) || "未知错误");
-            return;
-          }
-          translationCache.set(rawText, {
-            translated: response.translated,
-            providerLabel: response.providerLabel
-          });
-          showResult(response.translated, response.providerLabel);
+        if (expanded && !resultBox.querySelector(".x-reader-translate-error")) {
+          resultBox.hidden = true;
+          expanded = false;
+          btn.textContent = "译 · 展开译文";
+          return;
         }
-      );
-    });
 
-    wrap.appendChild(btn);
+        const cached = translationCache.get(rawText);
+        if (cached) {
+          showResult(cached.translated, cached.providerLabel);
+          return;
+        }
+
+        loading = true;
+        btn.textContent = "翻译中...";
+        btn.disabled = true;
+
+        chrome.runtime.sendMessage(
+          { type: "X_READER_TRANSLATE", text: rawText },
+          (response) => {
+            loading = false;
+            btn.disabled = false;
+            if (chrome.runtime.lastError) {
+              showError("扩展后台未响应，请刷新页面后重试");
+              return;
+            }
+            if (!response || !response.ok) {
+              showError((response && response.error) || "未知错误");
+              return;
+            }
+            translationCache.set(rawText, {
+              translated: response.translated,
+              providerLabel: response.providerLabel
+            });
+            showResult(response.translated, response.providerLabel);
+          }
+        );
+      });
+
+      btnRow.appendChild(btn);
+    }
+
+    if (showNotion) {
+      const clipBtn = document.createElement("button");
+      clipBtn.type = "button";
+      clipBtn.className = "x-reader-clip-btn";
+
+      const cachedNotionUrl = notionClippedCache.get(data.url);
+      if (cachedNotionUrl) {
+        clipBtn.classList.add("saved");
+        clipBtn.textContent = "✓ 已存 Notion ↗";
+      } else {
+        clipBtn.textContent = "📥 存 Notion";
+      }
+
+      let clipping = false;
+      clipBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const existingUrl = notionClippedCache.get(data.url);
+        if (existingUrl) {
+          window.open(existingUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+        if (clipping) return;
+
+        clipping = true;
+        clipBtn.disabled = true;
+        clipBtn.textContent = "保存中...";
+        statusTip.hidden = true;
+
+        const aliasEntry = aliasMap[data.handle];
+        const cachedTrans = translationCache.get(rawText);
+        const clipPayload = {
+          url: data.url,
+          handle: data.handle,
+          authorName: data.authorName,
+          aliasLabel: aliasEntry ? aliasEntry.label : "",
+          text: rawText,
+          translated: cachedTrans ? cachedTrans.translated : "",
+          publishedAt: data.timestampMs ? new Date(data.timestampMs).toLocaleString("zh-CN") : "",
+          viewsText: data.views ? Metrics.formatCompactNumber(data.views) : "",
+          images: extractTweetImages(article)
+        };
+
+        chrome.runtime.sendMessage(
+          { type: "X_READER_CLIP_NOTION", clip: clipPayload },
+          (response) => {
+            clipping = false;
+            clipBtn.disabled = false;
+            if (chrome.runtime.lastError) {
+              clipBtn.textContent = "📥 重试 Notion";
+              statusTip.textContent = "扩展后台未响应，请刷新页面后重试";
+              statusTip.classList.add("error");
+              statusTip.hidden = false;
+              return;
+            }
+            if (!response || !response.ok) {
+              clipBtn.textContent = "📥 存 Notion";
+              statusTip.textContent = (response && response.error) || "保存失败";
+              statusTip.classList.add("error");
+              statusTip.hidden = false;
+              return;
+            }
+            if (response.pageUrl) {
+              notionClippedCache.set(data.url, response.pageUrl);
+            }
+            clipBtn.classList.add("saved");
+            clipBtn.textContent = response.pageUrl ? "✓ 已存 Notion ↗" : "✓ 已存 Notion";
+            statusTip.hidden = true;
+          }
+        );
+      });
+
+      btnRow.appendChild(clipBtn);
+    }
+
+    wrap.appendChild(btnRow);
+    wrap.appendChild(statusTip);
     wrap.appendChild(resultBox);
 
-    if (tweetTextEl.parentElement) {
-      tweetTextEl.parentElement.insertBefore(wrap, tweetTextEl.nextSibling);
+    const anchorEl = tweetTextEl || article.querySelector('[data-testid="User-Name"]');
+    if (anchorEl && anchorEl.parentElement) {
+      anchorEl.parentElement.insertBefore(wrap, anchorEl.nextSibling);
     }
   }
 
   function renderTweetEnhancements(article, profileHandle, profileMedian, currentStatusId) {
+    // -1. Promoted ad filter
+    const cell = article.closest('[data-testid="cellInnerDiv"]');
+    if (settings.enableAdFilter && isPromotedTweet(article)) {
+      if (cell) cell.classList.add("x-reader-ad-hidden");
+      else article.classList.add("x-reader-ad-hidden");
+      return;
+    } else {
+      if (cell) cell.classList.remove("x-reader-ad-hidden");
+      article.classList.remove("x-reader-ad-hidden");
+    }
+
     const data = extractTweetMetrics(article);
     if (!data || !data.userNameEl) return;
 
-    // 0. Inline translation button for non-Chinese posts
+    // 0. Inline translation & Clip-to-Notion action bar
     const tweetTextEl = article.querySelector('[data-testid="tweetText"]');
     const rawTweetText = tweetTextEl ? (tweetTextEl.innerText || "").trim() : "";
-    renderTweetTranslation(article, tweetTextEl, rawTweetText);
+    renderTweetActions(article, tweetTextEl, rawTweetText, data);
 
     // 1. Velocity & Viral Multiple badges
     const existingMetric = data.userNameEl.querySelector("[data-x-reader-el='metric']");
@@ -575,9 +740,13 @@
       data.userNameEl.appendChild(wrap);
     }
 
-    // 2. Comment-section local noise filter (only on status detail replies, never on the main tweet)
+    // 2. Local spam/noise filter (replies on status detail + unaliased spam tweets on timeline)
     const existingBanner = article.querySelector("[data-x-reader-el='noise-banner']");
-    if (!settings.enableCommentFilter || !currentStatusId || data.statusId === currentStatusId) {
+    const isReplyMode = Boolean(currentStatusId && data.statusId !== currentStatusId);
+    const shouldCheckReply = settings.enableCommentFilter && isReplyMode;
+    const shouldCheckFeedSpam = settings.enableAdFilter && !currentStatusId && !aliasMap[data.handle];
+
+    if (!shouldCheckReply && !shouldCheckFeedSpam) {
       if (existingBanner) existingBanner.remove();
       article.classList.remove("x-reader-noise-collapsed");
       return;
@@ -707,6 +876,7 @@
     isMutating = true;
     try {
       syncThemeClass();
+      applySidebarCleaning();
 
       const profileHandle = getProfileHandleFromPath(window.location.pathname);
       if (profileHandle !== activeProfileHandle) {

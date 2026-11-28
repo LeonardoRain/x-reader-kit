@@ -7,6 +7,7 @@ const Presets = require("../src/presets.js");
 const Metrics = require("../src/metrics.js");
 const Filter = require("../src/filter.js");
 const Translate = require("../src/translate.js");
+const Notion = require("../src/notion.js");
 const Storage = require("../src/storage.js");
 
 test("presets contain all 67 expected accounts with valid categories and non-empty labels", () => {
@@ -199,4 +200,47 @@ test("translate: parseGoogleTranslateResponse joins translated segments cleanly"
     Translate.parseGoogleTranslateResponse(sample),
     "对我来说这几乎是不可避免的，AI 在推理方面还有几大步要走。"
   );
+});
+
+test("notion: extractNotionId parses URLs, raw 32-hex IDs, and dashed UUIDs", () => {
+  assert.equal(
+    Notion.extractNotionId("https://www.notion.so/X-Notes-41a83fd1f97d819b9581c3d00e7c5224?pvs=4"),
+    "41a83fd1-f97d-819b-9581-c3d00e7c5224"
+  );
+  assert.equal(
+    Notion.extractNotionId("41a83fd1f97d819b9581c3d00e7c5224"),
+    "41a83fd1-f97d-819b-9581-c3d00e7c5224"
+  );
+  assert.equal(Notion.extractNotionId("not-an-id"), "");
+});
+
+test("notion: buildNotionPagePayload creates valid page and database payloads with translation and images", () => {
+  const payload = Notion.buildNotionPagePayload(
+    {
+      handle: "sama",
+      authorName: "Sam Altman",
+      aliasLabel: "OpenAI 掌门人",
+      url: "https://x.com/sama/status/123",
+      text: "Hello AGI world",
+      translated: "你好 AGI 世界",
+      publishedAt: "2026/11/28 22:00",
+      viewsText: "12万",
+      images: ["https://pbs.twimg.com/media/abc.jpg"]
+    },
+    {
+      notionParentType: "page",
+      notionTargetId: "https://www.notion.so/My-Hub-41a83fd1f97d819b9581c3d00e7c5224"
+    }
+  );
+  assert.equal(payload.parent.page_id, "41a83fd1-f97d-819b-9581-c3d00e7c5224");
+  assert.ok(payload.properties.title.title[0].text.content.includes("@sama"));
+  assert.ok(payload.children.some((b) => b.type === "callout"));
+  assert.ok(payload.children.some((b) => b.type === "image"));
+
+  const dbPayload = Notion.buildNotionPagePayload(
+    { handle: "dotey", text: "测试数据库归档", url: "https://x.com/dotey/status/456" },
+    { notionParentType: "database", notionTargetId: "41a83fd1f97d819b9581c3d00e7c5224", notionTitleProp: "标题" }
+  );
+  assert.equal(dbPayload.parent.database_id, "41a83fd1-f97d-819b-9581-c3d00e7c5224");
+  assert.ok(dbPayload.properties["标题"]);
 });

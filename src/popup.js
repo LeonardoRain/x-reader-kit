@@ -24,6 +24,9 @@
     hotList: document.getElementById("hotList"),
     toggleAliasBadges: document.getElementById("toggleAliasBadges"),
     toggleTranslate: document.getElementById("toggleTranslate"),
+    toggleCleanSidebar: document.getElementById("toggleCleanSidebar"),
+    toggleAdFilter: document.getElementById("toggleAdFilter"),
+    toggleNotionClip: document.getElementById("toggleNotionClip"),
     toggleVelocity: document.getElementById("toggleVelocity"),
     toggleProfileInsights: document.getElementById("toggleProfileInsights"),
     toggleCommentFilter: document.getElementById("toggleCommentFilter"),
@@ -34,7 +37,13 @@
     inputAiModel: document.getElementById("inputAiModel"),
     inputAiApiKey: document.getElementById("inputAiApiKey"),
     btnSaveTranslateConfig: document.getElementById("btnSaveTranslateConfig"),
-    translateConfigStatus: document.getElementById("translateConfigStatus")
+    translateConfigStatus: document.getElementById("translateConfigStatus"),
+    selectNotionParentType: document.getElementById("selectNotionParentType"),
+    inputNotionToken: document.getElementById("inputNotionToken"),
+    inputNotionTargetId: document.getElementById("inputNotionTargetId"),
+    inputNotionTitleProp: document.getElementById("inputNotionTitleProp"),
+    btnSaveNotionConfig: document.getElementById("btnSaveNotionConfig"),
+    notionConfigStatus: document.getElementById("notionConfigStatus")
   };
 
   const AI_TRANSLATE_PRESETS = {
@@ -255,6 +264,9 @@
   function renderSettings() {
     els.toggleAliasBadges.checked = settings.enableAliasBadges;
     els.toggleTranslate.checked = settings.enableTranslate;
+    els.toggleCleanSidebar.checked = settings.enableCleanSidebar;
+    els.toggleAdFilter.checked = settings.enableAdFilter;
+    els.toggleNotionClip.checked = settings.enableNotionClip;
     els.toggleVelocity.checked = settings.enableVelocity;
     els.toggleProfileInsights.checked = settings.enableProfileInsights;
     els.toggleCommentFilter.checked = settings.enableCommentFilter;
@@ -265,6 +277,12 @@
     els.inputAiModel.value = settings.aiModel || "gpt-4o-mini";
     els.inputAiApiKey.value = settings.aiApiKey || "";
     els.aiConfigFields.hidden = els.selectTranslateProvider.value !== "ai";
+
+    els.selectNotionParentType.value = settings.notionParentType || "page";
+    els.inputNotionToken.value = settings.notionToken || "";
+    els.inputNotionTargetId.value = settings.notionTargetId || "";
+    els.inputNotionTitleProp.value = settings.notionTitleProp || "Name";
+    els.inputNotionTitleProp.hidden = els.selectNotionParentType.value !== "database";
   }
 
   async function bindSettingToggle(el, key) {
@@ -367,10 +385,39 @@
 
     bindSettingToggle(els.toggleAliasBadges, "enableAliasBadges");
     bindSettingToggle(els.toggleTranslate, "enableTranslate");
+    bindSettingToggle(els.toggleCleanSidebar, "enableCleanSidebar");
+    bindSettingToggle(els.toggleAdFilter, "enableAdFilter");
+    bindSettingToggle(els.toggleNotionClip, "enableNotionClip");
     bindSettingToggle(els.toggleVelocity, "enableVelocity");
     bindSettingToggle(els.toggleProfileInsights, "enableProfileInsights");
     bindSettingToggle(els.toggleCommentFilter, "enableCommentFilter");
     bindSettingToggle(els.toggleHotPostCapture, "enableHotPostCapture");
+
+    els.selectNotionParentType.addEventListener("change", () => {
+      els.inputNotionTitleProp.hidden = els.selectNotionParentType.value !== "database";
+    });
+
+    els.btnSaveNotionConfig.addEventListener("click", async () => {
+      const notionParentType = els.selectNotionParentType.value;
+      const notionToken = els.inputNotionToken.value.trim();
+      const notionTargetId = els.inputNotionTargetId.value.trim();
+      const notionTitleProp = els.inputNotionTitleProp.value.trim() || "Name";
+
+      if (!notionToken || !notionTargetId) {
+        els.notionConfigStatus.textContent = "请同时填写 Token 和目标页面/数据库链接";
+        els.notionConfigStatus.classList.add("error");
+        return;
+      }
+
+      settings = await Storage.saveSettings({
+        notionParentType,
+        notionToken,
+        notionTargetId,
+        notionTitleProp
+      });
+      els.notionConfigStatus.classList.remove("error");
+      els.notionConfigStatus.textContent = "✓ Notion 配置已保存";
+    });
 
     els.selectTranslateProvider.addEventListener("change", () => {
       els.aiConfigFields.hidden = els.selectTranslateProvider.value !== "ai";

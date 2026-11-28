@@ -1,7 +1,8 @@
-importScripts("presets.js", "storage.js", "translate.js");
+importScripts("presets.js", "storage.js", "translate.js", "notion.js");
 
 const Storage = globalThis.XAliasStorage;
 const Translate = globalThis.XReaderTranslate;
+const Notion = globalThis.XReaderNotion;
 
 async function translateViaGoogle(text, targetLang = "zh-CN") {
   const url =
@@ -61,28 +62,75 @@ async function translateViaAI(text, config) {
   };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.type !== "X_READER_TRANSLATE") return false;
+async function clipToNotion(clip, settings) {
+  const token = (settings.notionToken || "").trim();
+  if (!token) {
+    throw new Error("请先在扩展「功能开关」中配置 Notion Token 和目标页面链接");
+  }
+  const payload = Notion.buildNotionPagePayload(clip, settings);
 
-  (async () => {
-    try {
-      const text = typeof message.text === "string" ? message.text.trim().slice(0, 4000) : "";
-      if (!text) {
-        sendResponse({ ok: false, error: "待翻译文本为空" });
-        return;
-      }
-      const settings = await Storage.loadSettings();
-      let result;
-      if (settings.translateProvider === "ai" && settings.aiApiKey) {
-        result = await translateViaAI(text, settings);
-      } else {
-        result = await translateViaGoogle(text, "zh-CN");
-      }
-      sendResponse({ ok: true, ...result });
-    } catch (err) {
-      sendResponse({ ok: false, error: err.message || "翻译失败" });
+  const res = await fetch("https://api.notion.com/v1/pages", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "Notion-Version": "2022-06-28"
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data.message || `HTTP ${res.status}`;
+    if (res.status === 401) {
+      throw new Error("Notion Token 无效或已过期，请检查配置");
     }
-  })();
+    if (res.status === 404) {
+      throw new Error("找不到目标 Notion 页面，请确认已将该页面「连接（Connections）」授权给你的 Integration");
+    }
+    throw new Error(`Notion 写入失败：${detail}`);
+  }
+  return { pageUrl: data.url || "", pageId: data.id || "" };
+}
 
-  return true; // keep message channel open for async response
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message) return false;
+
+  if (message.type === "X_READER_TRANSLATE") {
+    (async () => {
+      try {
+        const text = typeof message.text === "string" ? message.text.trim().slice(0, 4000) : "";
+        if (!text) {
+          sendResponse({ ok: false, error: "待翻译文本为空" });
+          return;
+        }
+        const settings = await Storage.loadSettings();
+        let result;
+        if (settings.translateProvider === "ai" && settings.aiApiKey) {
+          result = await translateViaAI(text, settings);
+        } else {
+          result = await translateViaGoogle(text, "zh-CN");
+        }
+        sendResponse({ ok: true, ...result });
+      } catch (err) {
+        sendResponse({ ok: false, error: err.message || "翻译失败" });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === "X_READER_CLIP_NOTION") {
+    (async () => {
+      try {
+        const settings = await Storage.loadSettings();
+        const result = await clipToNotion(message.clip || {}, settings);
+        sendResponse({ ok: true, ...result });
+      } catch (err) {
+        sendResponse({ ok: false, error: err.message || "剪藏失败" });
+      }
+    })();
+    return true;
+  }
+
+  return false;
 });
