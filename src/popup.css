@@ -472,6 +472,34 @@ body {
   display: none;
 }
 
+.preset-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.preset-label {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.preset-btn {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(2, 132, 199, 0.32);
+  background: rgba(2, 132, 199, 0.08);
+  color: #0284c7;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.preset-btn:hover {
+  background: rgba(2, 132, 199, 0.16);
+}
+
 .setting-card-footer {
   display: flex;
   align-items: center;

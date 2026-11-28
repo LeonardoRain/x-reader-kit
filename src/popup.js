@@ -37,6 +37,24 @@
     translateConfigStatus: document.getElementById("translateConfigStatus")
   };
 
+  const AI_TRANSLATE_PRESETS = {
+    gemini: {
+      name: "Gemini 免费",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-3.5-flash-lite"
+    },
+    zhipu: {
+      name: "智谱免费",
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      model: "glm-4-flash"
+    },
+    groq: {
+      name: "Groq 免费",
+      baseUrl: "https://api.groq.com/openai/v1",
+      model: "llama-3.3-70b-versatile"
+    }
+  };
+
   let aliasMap = {};
   let hotPosts = [];
   let settings = { ...Storage.DEFAULT_SETTINGS };
@@ -357,6 +375,20 @@
     els.selectTranslateProvider.addEventListener("change", () => {
       els.aiConfigFields.hidden = els.selectTranslateProvider.value !== "ai";
     });
+
+    for (const btn of document.querySelectorAll("[data-ai-preset]")) {
+      btn.addEventListener("click", () => {
+        const preset = AI_TRANSLATE_PRESETS[btn.dataset.aiPreset];
+        if (!preset) return;
+        els.selectTranslateProvider.value = "ai";
+        els.aiConfigFields.hidden = false;
+        els.inputAiBaseUrl.value = preset.baseUrl;
+        els.inputAiModel.value = preset.model;
+        els.translateConfigStatus.classList.remove("error");
+        els.translateConfigStatus.textContent = `已填入 ${preset.name} 配置，粘贴 API Key 后点保存即可`;
+        els.inputAiApiKey.focus();
+      });
+    }
 
     els.btnSaveTranslateConfig.addEventListener("click", async () => {
       const provider = els.selectTranslateProvider.value;

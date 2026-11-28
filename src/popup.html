@@ -92,8 +92,14 @@
             <option value="ai">AI 精翻 · OpenAI 兼容 API（预留）</option>
           </select>
           <div id="aiConfigFields" class="ai-config-fields" hidden>
+            <div class="preset-bar">
+              <span class="preset-label">快捷预设：</span>
+              <button type="button" class="preset-btn" data-ai-preset="gemini">Gemini 免费</button>
+              <button type="button" class="preset-btn" data-ai-preset="zhipu">智谱免费</button>
+              <button type="button" class="preset-btn" data-ai-preset="groq">Groq 免费</button>
+            </div>
             <input id="inputAiBaseUrl" class="setting-input" type="text" placeholder="Base URL（如 https://api.openai.com/v1）" />
-            <input id="inputAiModel" class="setting-input" type="text" placeholder="模型名（如 gpt-4o-mini / deepseek-chat）" />
+            <input id="inputAiModel" class="setting-input" type="text" placeholder="模型名（如 gemini-3.5-flash-lite / glm-4-flash）" />
             <input id="inputAiApiKey" class="setting-input" type="password" placeholder="API Key（仅保存在本机浏览器）" />
           </div>
           <div class="setting-card-footer">
