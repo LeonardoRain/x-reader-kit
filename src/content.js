@@ -4,6 +4,7 @@
 
   let aliasMap = {};
   let scheduled = false;
+  let isMutating = false;
 
   function syncThemeClass() {
     const bg = window.getComputedStyle(document.body).backgroundColor || "";
@@ -14,13 +15,7 @@
   }
 
   function extractHandleFromContainer(container) {
-    // 1. Prefer explicit @handle text node inside container
-    const text = container.innerText || "";
-    const atMatch = text.match(/@([A-Za-z0-9_]{1,30})/);
-    if (atMatch) {
-      return Storage.normalizeHandle(atMatch[1]);
-    }
-    // 2. Fallback to first profile anchor href="/handle"
+    // 1. Prefer profile anchor href="/handle" — immune to badge text and CSS ellipsis truncation
     const links = container.querySelectorAll('a[href^="/"]');
     for (const a of links) {
       const href = a.getAttribute("href") || "";
@@ -28,13 +23,26 @@
         return Storage.normalizeHandle(href.slice(1));
       }
     }
+    // 2. Fallback (e.g. profile header [data-testid="UserName"] without anchor):
+    //    only inspect leaf spans that do NOT belong to our own injected elements
+    const spans = container.querySelectorAll("span");
+    for (const span of spans) {
+      if (span.closest("[data-x-alias-badge], [data-x-alias-add]")) continue;
+      if (span.children.length === 0) {
+        const text = (span.textContent || "").trim();
+        if (/^@[A-Za-z0-9_]{1,30}$/.test(text)) {
+          return Storage.normalizeHandle(text.slice(1));
+        }
+      }
+    }
     return "";
   }
 
   function findInsertAnchor(container) {
-    // On profile header [data-testid="UserName"], attach next to the @handle line if possible
+    // Prefer attaching right after the leaf @handle span (excluding our own injected nodes)
     const spans = container.querySelectorAll("span");
     for (const span of spans) {
+      if (span.closest("[data-x-alias-badge], [data-x-alias-add]")) continue;
       if (span.children.length === 0 && /^@[A-Za-z0-9_]{1,30}$/.test((span.textContent || "").trim())) {
         return span;
       }
@@ -99,7 +107,10 @@
 
       const badge = createBadgeElement(handle, entry);
       const anchor = findInsertAnchor(container);
-      if (anchor && anchor.parentElement) {
+      const anchorLink = anchor ? anchor.closest('a[href^="/"]') : null;
+      if (!isProfileHeader && anchorLink && anchorLink.parentElement && container.contains(anchorLink.parentElement)) {
+        anchorLink.parentElement.insertBefore(badge, anchorLink.nextSibling);
+      } else if (anchor && anchor.parentElement) {
         anchor.parentElement.insertBefore(badge, anchor.nextSibling);
       } else {
         container.appendChild(badge);
@@ -124,24 +135,29 @@
 
   function renderAll() {
     scheduled = false;
-    syncThemeClass();
+    isMutating = true;
+    try {
+      syncThemeClass();
 
-    // Tweet author headers
-    const tweetNames = document.querySelectorAll('[data-testid="User-Name"]');
-    for (const el of tweetNames) {
-      renderContainer(el, false);
-    }
+      // Tweet author headers
+      const tweetNames = document.querySelectorAll('[data-testid="User-Name"]');
+      for (const el of tweetNames) {
+        renderContainer(el, false);
+      }
 
-    // Profile page header
-    const profileNames = document.querySelectorAll('[data-testid="UserName"]');
-    for (const el of profileNames) {
-      renderContainer(el, true);
-    }
+      // Profile page header
+      const profileNames = document.querySelectorAll('[data-testid="UserName"]');
+      for (const el of profileNames) {
+        renderContainer(el, true);
+      }
 
-    // Following / search / suggestion user cells
-    const userCells = document.querySelectorAll('[data-testid="UserCell"]');
-    for (const el of userCells) {
-      renderContainer(el, false);
+      // Following / search / suggestion user cells
+      const userCells = document.querySelectorAll('[data-testid="UserCell"]');
+      for (const el of userCells) {
+        renderContainer(el, false);
+      }
+    } finally {
+      isMutating = false;
     }
   }
 
@@ -297,8 +313,23 @@
     aliasMap = await Storage.loadAliases();
     scheduleRender();
 
-    const observer = new MutationObserver(() => {
-      scheduleRender();
+    const observer = new MutationObserver((mutations) => {
+      if (isMutating) return;
+      // Ignore mutations that only touch our own injected badges/buttons/modals
+      const hasExternalChange = mutations.some((m) => {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        return nodes.some((n) => {
+          if (n.nodeType !== 1) return true;
+          return (
+            !n.hasAttribute("data-x-alias-badge") &&
+            !n.hasAttribute("data-x-alias-add") &&
+            !n.classList.contains("x-alias-modal-backdrop")
+          );
+        });
+      });
+      if (hasExternalChange) {
+        scheduleRender();
+      }
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
@@ -312,5 +343,11 @@
     }
   }
 
-  init();
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { extractHandleFromContainer, findInsertAnchor };
+  }
+
+  if (typeof document !== "undefined" && document.body) {
+    init();
+  }
 })();

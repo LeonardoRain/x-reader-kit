@@ -3,6 +3,7 @@
 .x-alias-badge {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 4px;
   margin-left: 6px;
   padding: 1px 7px;

@@ -65,3 +65,43 @@ test("parseImportedJson rejects invalid JSON and empty payloads", () => {
   assert.throws(() => Storage.parseImportedJson("{invalid"), /JSON 格式解析失败/);
   assert.throws(() => Storage.parseImportedJson("{}"), /未在 JSON 中找到有效/);
 });
+
+test("regression: ASCII-prefixed badge text next to @handle never corrupts handle extraction", () => {
+  const { extractHandleFromContainer } = require("../src/content.js");
+
+  // Simulate X tweet header with @MarkBaii and injected badge "AI 订阅与实测笔记"
+  const fakeAnchor = {
+    getAttribute(attr) {
+      return attr === "href" ? "/MarkBaii" : null;
+    }
+  };
+  const fakeContainerWithLink = {
+    innerText: "MarkBai｜鲸鱼娘的人类运营\n@MarkBaiiAI 订阅与实测笔记\n· 11月26日",
+    querySelectorAll(sel) {
+      if (sel === 'a[href^="/"]') return [fakeAnchor];
+      return [];
+    }
+  };
+  assert.equal(extractHandleFromContainer(fakeContainerWithLink), "markbaii");
+
+  // Simulate X profile header without <a> link, with leaf @handle span + injected badge span
+  const handleSpan = {
+    children: [],
+    textContent: "@MarkBaii",
+    closest() { return null; }
+  };
+  const badgeSpan = {
+    children: [],
+    textContent: "AI 订阅与实测笔记",
+    closest(sel) { return sel.includes("data-x-alias-badge") ? this : null; }
+  };
+  const fakeProfileHeader = {
+    innerText: "MarkBai\n@MarkBaiiAI 订阅与实测笔记",
+    querySelectorAll(sel) {
+      if (sel === 'a[href^="/"]') return [];
+      if (sel === "span") return [badgeSpan, handleSpan];
+      return [];
+    }
+  };
+  assert.equal(extractHandleFromContainer(fakeProfileHeader), "markbaii");
+});
