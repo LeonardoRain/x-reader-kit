@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>X Reader Kit</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-title">X Reader Kit</span>
+        <span class="brand-badge" id="totalCount">0 条备注</span>
+      </div>
+      <div class="header-actions">
+        <button id="btnExport" class="icon-btn" title="导出 JSON 备份">导出</button>
+        <button id="btnImport" class="icon-btn" title="导入 JSON 备注">导入</button>
+        <button id="btnMergePresets" class="icon-btn" title="合并内置预置（保留已有修改）">补全预置</button>
+        <input id="fileImport" type="file" accept="application/json,.json" hidden />
+      </div>
+    </header>
+
+    <section class="add-card">
+      <div class="form-row">
+        <input id="inputHandle" type="text" placeholder="@handle（如 sama）" maxlength="32" />
+        <input id="inputLabel" type="text" placeholder="标签（如 OpenAI 掌门人）" maxlength="40" />
+      </div>
+      <div class="form-row">
+        <select id="selectCategory"></select>
+        <input id="inputNote" type="text" placeholder="详细备注（悬停显示，可选）" maxlength="200" />
+        <button id="btnSave" class="primary-btn">保存</button>
+      </div>
+      <div id="statusMsg" class="status-msg" aria-live="polite"></div>
+    </section>
+
+    <section class="filter-bar">
+      <input id="inputSearch" type="search" placeholder="搜索 @用户名、标签或备注..." />
+      <select id="filterCategory">
+        <option value="all">全部分类</option>
+      </select>
+    </section>
+
+    <main id="aliasList" class="alias-list"></main>
+  </div>
+
+  <script src="presets.js"></script>
+  <script src="storage.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
