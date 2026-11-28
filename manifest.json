@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "X Reader Kit",
-  "version": "1.0.0",
-  "description": "面向深度阅读者的 X (Twitter) 增强工具箱：当前支持纯本地用户备注与身份标签、内联编辑、分类配色与 JSON 导入导出。",
+  "version": "1.1.0",
+  "description": "面向深度阅读者的 X (Twitter) 增强工具箱：纯本地用户备注标签、推文浏览流速、博主主页爆款洞察、评论区去噪与本地热帖池。",
   "permissions": [
     "storage"
   ],
@@ -28,6 +28,8 @@
       ],
       "js": [
         "src/presets.js",
+        "src/metrics.js",
+        "src/filter.js",
         "src/storage.js",
         "src/content.js"
       ],

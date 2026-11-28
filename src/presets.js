@@ -112,7 +112,27 @@
     "realdonaldtrump": { label: "特朗普", category: "official", note: "Donald J. Trump · 美国总统" }
   };
 
-  const api = { CATEGORIES, PRESET_ALIASES };
+  // Verified follower counts snapshot (auto-updated locally whenever you visit a profile)
+  const PRESET_META = {
+    "vikingmute": { followers: "7万" },
+    "dotey": { followers: "27.2万" },
+    "op7418": { followers: "19万" },
+    "oran_ge": { followers: "18.9万" },
+    "hitw93": { followers: "16.6万" },
+    "vista8": { followers: "13.9万" },
+    "khazix0918": { followers: "12.8万" },
+    "alchainhust": { followers: "7.4万" },
+    "gorden_sun": { followers: "7万" },
+    "lijigang": { followers: "5.8万" },
+    "indigox": { followers: "5.5万" },
+    "dongxi_nlp": { followers: "4.3万" },
+    "shao__meng": { followers: "3.8万" },
+    "randyloop": { followers: "3.1万" },
+    "hylarucoder": { followers: "2.4万" },
+    "iguangzhengli": { followers: "2.3万" }
+  };
+
+  const api = { CATEGORIES, PRESET_ALIASES, PRESET_META };
   root.XAliasPresets = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

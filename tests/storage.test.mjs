@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const Presets = require("../src/presets.js");
+const Metrics = require("../src/metrics.js");
+const Filter = require("../src/filter.js");
 const Storage = require("../src/storage.js");
 
 test("presets contain all 67 expected accounts with valid categories and non-empty labels", () => {
@@ -104,4 +106,68 @@ test("regression: ASCII-prefixed badge text next to @handle never corrupts handl
     }
   };
   assert.equal(extractHandleFromContainer(fakeProfileHeader), "markbaii");
+});
+
+test("metrics: parseCompactNumber parses Chinese & English counts", () => {
+  assert.equal(Metrics.parseCompactNumber("7.3万"), 73000);
+  assert.equal(Metrics.parseCompactNumber("12.5K"), 12500);
+  assert.equal(Metrics.parseCompactNumber("1.2M"), 1200000);
+  assert.equal(Metrics.parseCompactNumber("3,420"), 3420);
+  assert.equal(Metrics.parseCompactNumber("invalid"), null);
+});
+
+test("metrics: computeVelocity classifies normal, warm, and hot levels", () => {
+  const now = 1700000000000;
+  const twoHoursAgo = now - 2 * 3600000;
+
+  const normal = Metrics.computeVelocity(800, twoHoursAgo, now);
+  assert.equal(normal.level, "normal");
+  assert.equal(normal.label, "400/h");
+
+  const warm = Metrics.computeVelocity(4000, twoHoursAgo, now);
+  assert.equal(warm.level, "warm");
+  assert.equal(warm.label, "2K/h");
+
+  const hot = Metrics.computeVelocity(30000, twoHoursAgo, now);
+  assert.equal(hot.level, "hot");
+  assert.equal(hot.label, "15K/h");
+});
+
+test("metrics: computeMedian and computeViralMultiple detect 3x+ viral posts", () => {
+  const median = Metrics.computeMedian([500, 1200, 1000, 15000, 900]);
+  assert.equal(median, 1000);
+
+  const viral = Metrics.computeViralMultiple(4200, median);
+  assert.equal(viral.isViral, true);
+  assert.equal(viral.label, "4.2×");
+
+  const nonViral = Metrics.computeViralMultiple(1800, median);
+  assert.equal(nonViral.isViral, false);
+});
+
+test("filter: flags spam replies without false positives on AI/tech comments", () => {
+  assert.equal(Filter.evaluateCommentNoise("同城约炮上门服务点击主页看完整").flagged, true);
+  assert.equal(Filter.evaluateCommentNoise("加微信 abc12345 免费领课程").flagged, true);
+  assert.equal(Filter.evaluateCommentNoise("🔞💦🍑🔥").flagged, true);
+
+  assert.equal(Filter.evaluateCommentNoise("Claude Code 和 Codex 的 MCP 架构对比写得很清楚！").flagged, false);
+  assert.equal(Filter.evaluateCommentNoise("Great breakdown of transformer attention scaling.").flagged, false);
+});
+
+test("storage: sanitizeSettings and mergeHotPosts work cleanly", () => {
+  const s = Storage.sanitizeSettings({ enableVelocity: false, unknownFlag: true });
+  assert.equal(s.enableVelocity, false);
+  assert.equal(s.enableAliasBadges, true);
+  assert.equal("unknownFlag" in s, false);
+
+  const merged = Storage.mergeHotPosts(
+    [{ url: "https://x.com/a/status/1", handle: "a", views: 2000, perHour: 1200, seenAt: 100 }],
+    [
+      { url: "https://x.com/a/status/1", handle: "a", views: 5000, perHour: 2500, seenAt: 200 },
+      { url: "https://x.com/b/status/2", handle: "b", views: 9000, perHour: 3000, seenAt: 300 }
+    ]
+  );
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].url, "https://x.com/b/status/2");
+  assert.equal(merged[1].views, 5000);
 });

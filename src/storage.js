@@ -1,8 +1,20 @@
 (function (root) {
   const STORAGE_KEY = "x_alias_entries_v1";
   const INIT_FLAG_KEY = "x_alias_initialized_v1";
+  const SETTINGS_KEY = "x_reader_settings_v1";
+  const HOT_POSTS_KEY = "x_reader_hot_posts_v1";
+  const PROFILE_META_KEY = "x_reader_profile_meta_v1";
   const MAX_LABEL_LENGTH = 40;
   const MAX_NOTE_LENGTH = 200;
+  const MAX_HOT_POSTS = 60;
+
+  const DEFAULT_SETTINGS = {
+    enableAliasBadges: true,
+    enableVelocity: true,
+    enableProfileInsights: true,
+    enableCommentFilter: true,
+    enableHotPostCapture: true
+  };
 
   const VALID_CATEGORIES = new Set([
     "ai-leaders",
@@ -147,9 +159,123 @@
     return clean;
   }
 
+  function sanitizeSettings(raw) {
+    const res = { ...DEFAULT_SETTINGS };
+    if (!raw || typeof raw !== "object") return res;
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (typeof raw[key] === "boolean") {
+        res[key] = raw[key];
+      }
+    }
+    return res;
+  }
+
+  async function loadSettings() {
+    if (!hasChromeStorage()) return { ...DEFAULT_SETTINGS };
+    const stored = await chrome.storage.local.get([SETTINGS_KEY]);
+    return sanitizeSettings(stored[SETTINGS_KEY]);
+  }
+
+  async function saveSettings(partial) {
+    const current = await loadSettings();
+    const next = sanitizeSettings({ ...current, ...partial });
+    if (hasChromeStorage()) {
+      await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+    }
+    return next;
+  }
+
+  function mergeHotPosts(existingList, incomingPosts, maxItems = MAX_HOT_POSTS) {
+    const byUrl = new Map();
+    for (const item of Array.isArray(existingList) ? existingList : []) {
+      if (item && item.url) byUrl.set(item.url, item);
+    }
+    for (const post of Array.isArray(incomingPosts) ? incomingPosts : []) {
+      if (!post || !post.url || !Number.isFinite(post.perHour)) continue;
+      const prev = byUrl.get(post.url);
+      if (!prev || post.views >= prev.views || post.perHour > prev.perHour) {
+        byUrl.set(post.url, {
+          url: String(post.url),
+          handle: normalizeHandle(post.handle || ""),
+          authorName: String(post.authorName || "").slice(0, 60),
+          text: String(post.text || "").slice(0, 180),
+          views: Math.round(post.views || 0),
+          perHour: Math.round(post.perHour || 0),
+          level: post.level || "warm",
+          seenAt: post.seenAt || Date.now()
+        });
+      }
+    }
+    return Array.from(byUrl.values())
+      .sort((a, b) => b.seenAt - a.seenAt)
+      .slice(0, maxItems);
+  }
+
+  async function loadHotPosts() {
+    if (!hasChromeStorage()) return [];
+    const stored = await chrome.storage.local.get([HOT_POSTS_KEY]);
+    return Array.isArray(stored[HOT_POSTS_KEY]) ? stored[HOT_POSTS_KEY] : [];
+  }
+
+  async function saveHotPosts(posts) {
+    const clean = mergeHotPosts([], posts, MAX_HOT_POSTS);
+    if (hasChromeStorage()) {
+      await chrome.storage.local.set({ [HOT_POSTS_KEY]: clean });
+    }
+    return clean;
+  }
+
+  async function clearHotPosts() {
+    if (hasChromeStorage()) {
+      await chrome.storage.local.set({ [HOT_POSTS_KEY]: [] });
+    }
+    return [];
+  }
+
+  function getPresetMeta() {
+    if (root.XAliasPresets && root.XAliasPresets.PRESET_META) {
+      return root.XAliasPresets.PRESET_META;
+    }
+    return {};
+  }
+
+  async function loadProfileMeta() {
+    const base = { ...getPresetMeta() };
+    if (!hasChromeStorage()) return base;
+    const stored = await chrome.storage.local.get([PROFILE_META_KEY]);
+    const saved = stored[PROFILE_META_KEY] && typeof stored[PROFILE_META_KEY] === "object"
+      ? stored[PROFILE_META_KEY]
+      : {};
+    return { ...base, ...saved };
+  }
+
+  async function upsertProfileMeta(handle, meta) {
+    const norm = normalizeHandle(handle);
+    if (!norm || !meta || typeof meta !== "object") return loadProfileMeta();
+    const current = await loadProfileMeta();
+    const prev = current[norm] || {};
+    const nextEntry = {
+      followers: meta.followers || prev.followers || "",
+      following: meta.following || prev.following || "",
+      joined: meta.joined || prev.joined || "",
+      bio: typeof meta.bio === "string" && meta.bio ? meta.bio.slice(0, 160) : (prev.bio || ""),
+      medianViews: Number.isFinite(meta.medianViews) && meta.medianViews > 0 ? meta.medianViews : (prev.medianViews || 0),
+      updatedAt: Date.now()
+    };
+    const updated = { ...current, [norm]: nextEntry };
+    if (hasChromeStorage()) {
+      await chrome.storage.local.set({ [PROFILE_META_KEY]: updated });
+    }
+    return updated;
+  }
+
   const api = {
     STORAGE_KEY,
     INIT_FLAG_KEY,
+    SETTINGS_KEY,
+    HOT_POSTS_KEY,
+    PROFILE_META_KEY,
+    DEFAULT_SETTINGS,
     MAX_LABEL_LENGTH,
     MAX_NOTE_LENGTH,
     normalizeHandle,
@@ -162,7 +288,16 @@
     removeAlias,
     mergePresetsIntoStorage,
     exportAliasesJson,
-    parseImportedJson
+    parseImportedJson,
+    sanitizeSettings,
+    loadSettings,
+    saveSettings,
+    mergeHotPosts,
+    loadHotPosts,
+    saveHotPosts,
+    clearHotPosts,
+    loadProfileMeta,
+    upsertProfileMeta
   };
 
   root.XAliasStorage = api;

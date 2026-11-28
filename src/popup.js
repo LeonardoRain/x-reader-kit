@@ -1,9 +1,11 @@
 (function () {
   const { CATEGORIES } = globalThis.XAliasPresets;
   const Storage = globalThis.XAliasStorage;
+  const Metrics = globalThis.XReaderMetrics;
 
   const els = {
     totalCount: document.getElementById("totalCount"),
+    hotCount: document.getElementById("hotCount"),
     inputHandle: document.getElementById("inputHandle"),
     inputLabel: document.getElementById("inputLabel"),
     selectCategory: document.getElementById("selectCategory"),
@@ -16,10 +18,20 @@
     btnExport: document.getElementById("btnExport"),
     btnImport: document.getElementById("btnImport"),
     btnMergePresets: document.getElementById("btnMergePresets"),
-    fileImport: document.getElementById("fileImport")
+    fileImport: document.getElementById("fileImport"),
+    hotSort: document.getElementById("hotSort"),
+    btnClearHot: document.getElementById("btnClearHot"),
+    hotList: document.getElementById("hotList"),
+    toggleAliasBadges: document.getElementById("toggleAliasBadges"),
+    toggleVelocity: document.getElementById("toggleVelocity"),
+    toggleProfileInsights: document.getElementById("toggleProfileInsights"),
+    toggleCommentFilter: document.getElementById("toggleCommentFilter"),
+    toggleHotPostCapture: document.getElementById("toggleHotPostCapture")
   };
 
   let aliasMap = {};
+  let hotPosts = [];
+  let settings = { ...Storage.DEFAULT_SETTINGS };
 
   function showStatus(msg, isError = false) {
     els.statusMsg.textContent = msg;
@@ -31,6 +43,18 @@
           els.statusMsg.classList.remove("error");
         }
       }, 3000);
+    }
+  }
+
+  function initTabs() {
+    const buttons = document.querySelectorAll(".tab-btn");
+    const panels = document.querySelectorAll(".tab-panel");
+    for (const btn of buttons) {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        for (const b of buttons) b.classList.toggle("active", b === btn);
+        for (const p of panels) p.classList.toggle("active", p.id === `panel-${target}`);
+      });
     }
   }
 
@@ -49,7 +73,7 @@
     els.selectCategory.value = "custom";
   }
 
-  function renderList() {
+  function renderAliasList() {
     const query = els.inputSearch.value.trim().toLowerCase();
     const catFilter = els.filterCategory.value;
 
@@ -131,7 +155,7 @@
       delBtn.textContent = "删除";
       delBtn.addEventListener("click", async () => {
         aliasMap = await Storage.removeAlias(handle);
-        renderList();
+        renderAliasList();
         showStatus(`已删除 @${handle} 的备注`);
       });
 
@@ -142,6 +166,78 @@
       card.appendChild(ops);
       els.aliasList.appendChild(card);
     }
+  }
+
+  function renderHotList() {
+    els.hotCount.textContent = String(hotPosts.length);
+    els.hotList.textContent = "";
+
+    if (hotPosts.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "暂未采集到高流速热帖（刷 X 时遇到 ≥1K/h 的帖子会自动记在这里）";
+      els.hotList.appendChild(empty);
+      return;
+    }
+
+    const sortKey = els.hotSort.value;
+    const sorted = [...hotPosts].sort((a, b) => (b[sortKey] || 0) - (a[sortKey] || 0));
+
+    for (const post of sorted) {
+      const card = document.createElement("a");
+      card.className = "hot-item";
+      card.href = post.url;
+      card.target = "_blank";
+      card.rel = "noopener noreferrer";
+
+      const meta = document.createElement("div");
+      meta.className = "hot-meta";
+
+      const author = document.createElement("span");
+      author.className = "hot-author";
+      const alias = aliasMap[post.handle];
+      author.textContent = alias
+        ? `@${post.handle} · ${alias.label}`
+        : `${post.authorName || `@${post.handle}`}`;
+
+      const badges = document.createElement("span");
+      badges.className = "hot-badges";
+
+      const vel = document.createElement("span");
+      vel.className = `hot-vel ${post.level === "hot" ? "hot" : ""}`;
+      vel.textContent = `🔥 ${Metrics.formatCompactNumber(post.perHour)}/h`;
+
+      const views = document.createElement("span");
+      views.className = "hot-views";
+      views.textContent = `${Metrics.formatCompactNumber(post.views)} 浏览`;
+
+      badges.appendChild(vel);
+      badges.appendChild(views);
+      meta.appendChild(author);
+      meta.appendChild(badges);
+
+      const text = document.createElement("div");
+      text.className = "hot-text";
+      text.textContent = post.text || "(无文字内容)";
+
+      card.appendChild(meta);
+      card.appendChild(text);
+      els.hotList.appendChild(card);
+    }
+  }
+
+  function renderSettings() {
+    els.toggleAliasBadges.checked = settings.enableAliasBadges;
+    els.toggleVelocity.checked = settings.enableVelocity;
+    els.toggleProfileInsights.checked = settings.enableProfileInsights;
+    els.toggleCommentFilter.checked = settings.enableCommentFilter;
+    els.toggleHotPostCapture.checked = settings.enableHotPostCapture;
+  }
+
+  async function bindSettingToggle(el, key) {
+    el.addEventListener("change", async () => {
+      settings = await Storage.saveSettings({ [key]: el.checked });
+    });
   }
 
   async function handleSave() {
@@ -166,7 +262,8 @@
       els.inputHandle.value = "";
       els.inputLabel.value = "";
       els.inputNote.value = "";
-      renderList();
+      renderAliasList();
+      renderHotList();
       showStatus(`已保存 @${handle} → ${label}`);
     } catch (err) {
       showStatus(err.message || "保存失败", true);
@@ -192,7 +289,7 @@
       const incoming = Storage.parseImportedJson(text);
       const merged = Storage.mergeAliases(aliasMap, incoming, true);
       aliasMap = await Storage.saveAliases(merged);
-      renderList();
+      renderAliasList();
       showStatus(`成功导入 ${Object.keys(incoming).length} 条备注`);
     } catch (err) {
       showStatus(err.message || "导入失败", true);
@@ -202,27 +299,44 @@
   }
 
   async function init() {
+    initTabs();
     populateCategorySelects();
-    aliasMap = await Storage.loadAliases();
-    renderList();
+
+    [aliasMap, hotPosts, settings] = await Promise.all([
+      Storage.loadAliases(),
+      Storage.loadHotPosts(),
+      Storage.loadSettings()
+    ]);
+
+    renderAliasList();
+    renderHotList();
+    renderSettings();
 
     els.btnSave.addEventListener("click", handleSave);
-    els.inputLabel.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") handleSave();
-    });
-    els.inputNote.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") handleSave();
-    });
-    els.inputSearch.addEventListener("input", renderList);
-    els.filterCategory.addEventListener("change", renderList);
+    els.inputLabel.addEventListener("keydown", (e) => { if (e.key === "Enter") handleSave(); });
+    els.inputNote.addEventListener("keydown", (e) => { if (e.key === "Enter") handleSave(); });
+    els.inputSearch.addEventListener("input", renderAliasList);
+    els.filterCategory.addEventListener("change", renderAliasList);
     els.btnExport.addEventListener("click", handleExport);
     els.btnImport.addEventListener("click", () => els.fileImport.click());
     els.fileImport.addEventListener("change", (e) => handleImportFile(e.target.files[0]));
     els.btnMergePresets.addEventListener("click", async () => {
       aliasMap = await Storage.mergePresetsIntoStorage(false);
-      renderList();
+      renderAliasList();
       showStatus("已补全内置预置备注（已保留你的自定义修改）");
     });
+
+    els.hotSort.addEventListener("change", renderHotList);
+    els.btnClearHot.addEventListener("click", async () => {
+      hotPosts = await Storage.clearHotPosts();
+      renderHotList();
+    });
+
+    bindSettingToggle(els.toggleAliasBadges, "enableAliasBadges");
+    bindSettingToggle(els.toggleVelocity, "enableVelocity");
+    bindSettingToggle(els.toggleProfileInsights, "enableProfileInsights");
+    bindSettingToggle(els.toggleCommentFilter, "enableCommentFilter");
+    bindSettingToggle(els.toggleHotPostCapture, "enableHotPostCapture");
   }
 
   init();

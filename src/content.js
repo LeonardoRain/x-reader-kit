@@ -1,10 +1,33 @@
 (function () {
   const { CATEGORIES } = globalThis.XAliasPresets;
   const Storage = globalThis.XAliasStorage;
+  const Metrics = globalThis.XReaderMetrics;
+  const Filter = globalThis.XReaderFilter;
+
+  const RESERVED_ROUTES = new Set([
+    "home", "explore", "notifications", "messages", "i", "search",
+    "settings", "compose", "login", "logout", "signup", "tos", "privacy"
+  ]);
 
   let aliasMap = {};
+  let profileMetaMap = {};
+  let settings = { ...Storage.DEFAULT_SETTINGS };
   let scheduled = false;
   let isMutating = false;
+  let lastCapturedProfileSig = "";
+
+  // Hover card state
+  let hoverCardEl = null;
+  let hoverShowTimer = null;
+  let hoverHideTimer = null;
+
+  // Profile insights state (reset when switching profiles)
+  let activeProfileHandle = "";
+  const profileSamples = new Map(); // tweetUrl -> { url, text, views, timestampMs }
+
+  // Local hot-posts buffer (debounced flush to chrome.storage.local)
+  const pendingHotPosts = new Map();
+  let hotFlushTimer = null;
 
   function syncThemeClass() {
     const bg = window.getComputedStyle(document.body).backgroundColor || "";
@@ -12,6 +35,17 @@
     if (!match || match.length < 3) return;
     const luminance = (Number(match[0]) * 299 + Number(match[1]) * 587 + Number(match[2]) * 114) / 1000;
     document.documentElement.classList.toggle("x-alias-dark", luminance < 128);
+  }
+
+  function isOwnExtensionNode(node) {
+    if (!node || node.nodeType !== 1) return false;
+    return (
+      node.hasAttribute("data-x-alias-badge") ||
+      node.hasAttribute("data-x-alias-add") ||
+      node.hasAttribute("data-x-alias-profile-row") ||
+      node.hasAttribute("data-x-reader-el") ||
+      node.classList.contains("x-alias-modal-backdrop")
+    );
   }
 
   function extractHandleFromContainer(container) {
@@ -27,7 +61,7 @@
     //    only inspect leaf spans that do NOT belong to our own injected elements
     const spans = container.querySelectorAll("span");
     for (const span of spans) {
-      if (span.closest("[data-x-alias-badge], [data-x-alias-add]")) continue;
+      if (span.closest("[data-x-alias-badge], [data-x-alias-add], [data-x-reader-el]")) continue;
       if (span.children.length === 0) {
         const text = (span.textContent || "").trim();
         if (/^@[A-Za-z0-9_]{1,30}$/.test(text)) {
@@ -39,13 +73,24 @@
   }
 
   function findInsertAnchor(container) {
-    // Prefer attaching right after the leaf @handle span (excluding our own injected nodes)
     const spans = container.querySelectorAll("span");
     for (const span of spans) {
-      if (span.closest("[data-x-alias-badge], [data-x-alias-add]")) continue;
+      if (span.closest("[data-x-alias-badge], [data-x-alias-add], [data-x-reader-el]")) continue;
       if (span.children.length === 0 && /^@[A-Za-z0-9_]{1,30}$/.test((span.textContent || "").trim())) {
         return span;
       }
+    }
+    return null;
+  }
+
+  function findRowContainer(anchor, boundary) {
+    let node = anchor ? anchor.parentElement : null;
+    while (node && node !== boundary) {
+      const cs = window.getComputedStyle(node);
+      if (cs.display.includes("flex") && cs.flexDirection === "row") {
+        return node;
+      }
+      node = node.parentElement;
     }
     return null;
   }
@@ -55,15 +100,139 @@
     return cat.color || "teal";
   }
 
+  function hideHoverCard() {
+    if (hoverShowTimer) {
+      window.clearTimeout(hoverShowTimer);
+      hoverShowTimer = null;
+    }
+    if (hoverCardEl) {
+      hoverCardEl.remove();
+      hoverCardEl = null;
+    }
+  }
+
+  function scheduleHideHoverCard() {
+    if (hoverHideTimer) window.clearTimeout(hoverHideTimer);
+    hoverHideTimer = window.setTimeout(hideHoverCard, 180);
+  }
+
+  function showHoverCard(badgeEl, handle, entry) {
+    if (hoverHideTimer) {
+      window.clearTimeout(hoverHideTimer);
+      hoverHideTimer = null;
+    }
+    hideHoverCard();
+
+    const meta = profileMetaMap[handle] || {};
+    const cat = CATEGORIES[entry.category] || CATEGORIES.custom;
+
+    const card = document.createElement("div");
+    card.className = "x-reader-hover-card";
+    card.dataset.xReaderEl = "hover-card";
+
+    // Top row: @handle + category pill
+    const header = document.createElement("div");
+    header.className = "x-reader-hc-header";
+    const hSpan = document.createElement("span");
+    hSpan.className = "x-reader-hc-handle";
+    hSpan.textContent = `@${handle}`;
+    const cSpan = document.createElement("span");
+    cSpan.className = `x-alias-badge x-alias-cat-${cat.color}`;
+    cSpan.style.marginLeft = "0";
+    cSpan.style.cursor = "default";
+    cSpan.textContent = cat.name;
+    header.appendChild(hSpan);
+    header.appendChild(cSpan);
+    card.appendChild(header);
+
+    // Alias title
+    const title = document.createElement("div");
+    title.className = "x-reader-hc-label";
+    title.textContent = entry.label;
+    card.appendChild(title);
+
+    // Metrics row: followers / following / median views / joined
+    const statItems = [];
+    if (meta.followers) statItems.push(`👥 ${meta.followers} 粉丝`);
+    if (meta.following) statItems.push(`关注 ${meta.following}`);
+    if (meta.medianViews && meta.medianViews >= 100) {
+      statItems.push(`📊 中位浏览 ${Metrics.formatCompactNumber(meta.medianViews)}`);
+    }
+    if (meta.joined) statItems.push(`📅 ${meta.joined}`);
+
+    if (statItems.length > 0) {
+      const statsRow = document.createElement("div");
+      statsRow.className = "x-reader-hc-stats";
+      for (const s of statItems) {
+        const chip = document.createElement("span");
+        chip.className = "x-reader-hc-chip";
+        chip.textContent = s;
+        statsRow.appendChild(chip);
+      }
+      card.appendChild(statsRow);
+    }
+
+    // Note / bio
+    const descText = entry.note || meta.bio || "";
+    if (descText) {
+      const desc = document.createElement("div");
+      desc.className = "x-reader-hc-desc";
+      desc.textContent = descText;
+      card.appendChild(desc);
+    }
+
+    const footer = document.createElement("div");
+    footer.className = "x-reader-hc-footer";
+    footer.textContent = meta.followers
+      ? "点击标签编辑备注"
+      : "点击标签编辑 · 访问该博主主页后自动补全粉丝数";
+    card.appendChild(footer);
+
+    card.addEventListener("mouseenter", () => {
+      if (hoverHideTimer) {
+        window.clearTimeout(hoverHideTimer);
+        hoverHideTimer = null;
+      }
+    });
+    card.addEventListener("mouseleave", scheduleHideHoverCard);
+
+    document.body.appendChild(card);
+    hoverCardEl = card;
+
+    // Smart positioning (avoid viewport clipping)
+    const rect = badgeEl.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    let top = rect.bottom + 6;
+    if (top + cardRect.height > window.innerHeight - 12) {
+      top = Math.max(12, rect.top - cardRect.height - 6);
+    }
+    let left = rect.left;
+    if (left + cardRect.width > window.innerWidth - 12) {
+      left = Math.max(12, window.innerWidth - cardRect.width - 12);
+    }
+    card.style.top = `${top}px`;
+    card.style.left = `${left}px`;
+  }
+
   function createBadgeElement(handle, entry) {
     const badge = document.createElement("span");
     badge.className = `x-alias-badge x-alias-cat-${getCategoryColor(entry.category)}`;
     badge.dataset.xAliasBadge = handle;
     badge.textContent = entry.label;
-    badge.title = entry.note ? `${entry.label} — ${entry.note}（点击编辑）` : `${entry.label}（点击编辑）`;
+    badge.addEventListener("mouseenter", () => {
+      if (hoverHideTimer) {
+        window.clearTimeout(hoverHideTimer);
+        hoverHideTimer = null;
+      }
+      hoverShowTimer = window.setTimeout(() => {
+        showHoverCard(badge, handle, entry);
+      }, 160);
+    });
+    badge.addEventListener("mouseleave", scheduleHideHoverCard);
     badge.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      hideHoverCard();
       openEditorModal(handle);
     });
     return badge;
@@ -84,26 +253,22 @@
     return btn;
   }
 
-  function findRowContainer(anchor, boundary) {
-    let node = anchor ? anchor.parentElement : null;
-    while (node && node !== boundary) {
-      const cs = window.getComputedStyle(node);
-      if (cs.display.includes("flex") && cs.flexDirection === "row") {
-        return node;
-      }
-      node = node.parentElement;
-    }
-    return null;
-  }
+  function renderAliasContainer(container, mode) {
+    const existingBadge = container.querySelector("[data-x-alias-badge]");
+    const existingAdd = container.querySelector("[data-x-alias-add]");
+    const existingRow = container.querySelector("[data-x-alias-profile-row]");
 
-  function renderContainer(container, mode) {
+    if (!settings.enableAliasBadges) {
+      if (existingBadge) existingBadge.remove();
+      if (existingAdd) existingAdd.remove();
+      if (existingRow) existingRow.remove();
+      return;
+    }
+
     const handle = extractHandleFromContainer(container);
     if (!handle) return;
 
     const entry = aliasMap[handle];
-    const existingBadge = container.querySelector("[data-x-alias-badge]");
-    const existingAdd = container.querySelector("[data-x-alias-add]");
-    const existingRow = container.querySelector("[data-x-alias-profile-row]");
 
     if (entry) {
       if (existingAdd) existingAdd.remove();
@@ -121,8 +286,13 @@
 
       const badge = createBadgeElement(handle, entry);
       if (mode === "tweet") {
-        // [data-testid="User-Name"] is already a flex-row (align-items: center)
-        container.appendChild(badge);
+        // Insert before any velocity/viral pill so alias stays right after time
+        const metricEl = container.querySelector("[data-x-reader-el='metric']");
+        if (metricEl) {
+          container.insertBefore(badge, metricEl);
+        } else {
+          container.appendChild(badge);
+        }
       } else if (mode === "profile") {
         const row = document.createElement("div");
         row.className = "x-alias-profile-row";
@@ -159,29 +329,304 @@
     }
   }
 
+  // --- Route helpers ---
+  function getProfileHandleFromPath(pathname) {
+    const match = (pathname || "").match(/^\/([A-Za-z0-9_]{1,30})(?:\/(?:with_replies|highlights|media))?\/?$/);
+    if (!match) return "";
+    const handle = Storage.normalizeHandle(match[1]);
+    if (!handle || RESERVED_ROUTES.has(handle)) return "";
+    return handle;
+  }
+
+  function getStatusIdFromPath(pathname) {
+    const match = (pathname || "").match(/^\/[A-Za-z0-9_]{1,30}\/status\/(\d+)/);
+    return match ? match[1] : "";
+  }
+
+  // --- Tweet data extraction ---
+  function extractTweetMetrics(article) {
+    const timeEl = article.querySelector("time[datetime]");
+    if (!timeEl) return null;
+    const timestampMs = Date.parse(timeEl.getAttribute("datetime") || "");
+    if (!Number.isFinite(timestampMs)) return null;
+
+    const statusAnchor = timeEl.closest('a[href*="/status/"]');
+    const statusPath = statusAnchor ? statusAnchor.getAttribute("href") : "";
+    const statusIdMatch = (statusPath || "").match(/\/status\/(\d+)/);
+    const statusId = statusIdMatch ? statusIdMatch[1] : "";
+    const url = statusPath ? `https://x.com${statusPath}` : "";
+
+    // Views link points to /status/<id>/analytics
+    let views = null;
+    const analyticsLink = article.querySelector('a[href$="/analytics"]');
+    if (analyticsLink) {
+      const text = (analyticsLink.innerText || "").trim();
+      views = Metrics.parseCompactNumber(text);
+    }
+
+    const userNameEl = article.querySelector('[data-testid="User-Name"]');
+    const handle = userNameEl ? extractHandleFromContainer(userNameEl) : "";
+    const authorName = userNameEl ? ((userNameEl.innerText || "").split("\n")[0] || "").trim() : "";
+    const textEl = article.querySelector('[data-testid="tweetText"]');
+    const text = textEl ? (textEl.innerText || "").replace(/\s+/g, " ").trim() : "";
+
+    return { url, statusId, handle, authorName, text, views, timestampMs, userNameEl };
+  }
+
+  function queueHotPost(tweet, velocity) {
+    if (!settings.enableHotPostCapture || !tweet.url) return;
+    if (velocity.level !== "warm" && velocity.level !== "hot") return;
+
+    pendingHotPosts.set(tweet.url, {
+      url: tweet.url,
+      handle: tweet.handle,
+      authorName: tweet.authorName,
+      text: tweet.text,
+      views: tweet.views,
+      perHour: velocity.perHour,
+      level: velocity.level,
+      seenAt: Date.now()
+    });
+
+    if (!hotFlushTimer) {
+      hotFlushTimer = window.setTimeout(async () => {
+        hotFlushTimer = null;
+        if (pendingHotPosts.size === 0) return;
+        const batch = Array.from(pendingHotPosts.values());
+        pendingHotPosts.clear();
+        try {
+          const existing = await Storage.loadHotPosts();
+          const merged = Storage.mergeHotPosts(existing, batch);
+          await Storage.saveHotPosts(merged);
+        } catch {
+          // Non-critical cache failure; ignore silently
+        }
+      }, 2500);
+    }
+  }
+
+  function renderTweetEnhancements(article, profileHandle, profileMedian, currentStatusId) {
+    const data = extractTweetMetrics(article);
+    if (!data || !data.userNameEl) return;
+
+    // 1. Velocity & Viral Multiple badges
+    const existingMetric = data.userNameEl.querySelector("[data-x-reader-el='metric']");
+    const parts = [];
+
+    if (settings.enableVelocity && data.views) {
+      const vel = Metrics.computeVelocity(data.views, data.timestampMs);
+      if (vel) {
+        parts.push({ type: "vel", text: vel.level === "normal" ? vel.label : `🔥 ${vel.label}`, level: vel.level, title: `每小时浏览流速：约 ${vel.perHour.toLocaleString()} 次/小时` });
+        queueHotPost(data, vel);
+      }
+    }
+
+    if (settings.enableProfileInsights && profileHandle && data.handle === profileHandle && data.views) {
+      if (data.url && !profileSamples.has(data.url)) {
+        profileSamples.set(data.url, {
+          url: data.url,
+          text: data.text,
+          views: data.views,
+          timestampMs: data.timestampMs
+        });
+      }
+      if (profileMedian >= 100) {
+        const vm = Metrics.computeViralMultiple(data.views, profileMedian);
+        if (vm && vm.isViral) {
+          parts.push({ type: "viral", text: `⭐ ${vm.label}`, level: "viral", title: `高于该博主中位浏览（${Metrics.formatCompactNumber(profileMedian)}）的 ${vm.label}` });
+        }
+      }
+    }
+
+    const sig = parts.map((p) => `${p.type}:${p.text}`).join("|");
+    if (parts.length === 0) {
+      if (existingMetric) existingMetric.remove();
+    } else if (!existingMetric || existingMetric.dataset.xReaderSig !== sig) {
+      if (existingMetric) existingMetric.remove();
+      const wrap = document.createElement("span");
+      wrap.className = "x-reader-metric-wrap";
+      wrap.dataset.xReaderEl = "metric";
+      wrap.dataset.xReaderSig = sig;
+
+      for (const p of parts) {
+        const pill = document.createElement("span");
+        pill.className = `x-reader-pill x-reader-pill-${p.level}`;
+        pill.textContent = p.text;
+        pill.title = p.title;
+        wrap.appendChild(pill);
+      }
+      data.userNameEl.appendChild(wrap);
+    }
+
+    // 2. Comment-section local noise filter (only on status detail replies, never on the main tweet)
+    const existingBanner = article.querySelector("[data-x-reader-el='noise-banner']");
+    if (!settings.enableCommentFilter || !currentStatusId || data.statusId === currentStatusId) {
+      if (existingBanner) existingBanner.remove();
+      article.classList.remove("x-reader-noise-collapsed");
+      return;
+    }
+
+    // Don't re-collapse if user already manually expanded this reply
+    if (article.dataset.xReaderNoiseExpanded === "true") return;
+
+    const check = Filter.evaluateCommentNoise(data.text, data.authorName);
+    if (check.flagged) {
+      if (!existingBanner) {
+        const banner = document.createElement("div");
+        banner.className = "x-reader-noise-banner";
+        banner.dataset.xReaderEl = "noise-banner";
+
+        const label = document.createElement("span");
+        label.textContent = `⚠️ ${check.reason}（@${data.handle || "unknown"}）`;
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "x-reader-noise-toggle";
+        toggleBtn.textContent = "查看原文";
+        toggleBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const isCollapsed = article.classList.toggle("x-reader-noise-collapsed");
+          article.dataset.xReaderNoiseExpanded = isCollapsed ? "false" : "true";
+          toggleBtn.textContent = isCollapsed ? "查看原文" : "收起";
+        });
+
+        banner.appendChild(label);
+        banner.appendChild(toggleBtn);
+        article.classList.add("x-reader-noise-collapsed");
+        article.insertBefore(banner, article.firstChild);
+      }
+    }
+  }
+
+  function captureCurrentProfileMeta(profileHandle, medianViews) {
+    if (!profileHandle) return;
+    const followersEl = document.querySelector('a[href$="/verified_followers"], a[href$="/followers"]');
+    const followingEl = document.querySelector('a[href$="/following"]');
+    const joinedEl = document.querySelector('[data-testid="UserJoinDate"]');
+    const bioEl = document.querySelector('[data-testid="UserDescription"]');
+
+    const followers = followersEl ? (followersEl.innerText || "").replace(/关注者|Followers/gi, "").trim() : "";
+    const following = followingEl ? (followingEl.innerText || "").replace(/正在关注|Following/gi, "").trim() : "";
+    const joined = joinedEl ? (joinedEl.innerText || "").trim() : "";
+    const bio = bioEl ? (bioEl.innerText || "").replace(/\s+/g, " ").trim() : "";
+
+    if (!followers && !bio && !medianViews) return;
+    const sig = `${profileHandle}|${followers}|${following}|${medianViews || 0}`;
+    if (sig === lastCapturedProfileSig) return;
+    lastCapturedProfileSig = sig;
+
+    Storage.upsertProfileMeta(profileHandle, { followers, following, joined, bio, medianViews })
+      .then((updated) => { profileMetaMap = updated; })
+      .catch(() => {});
+  }
+
+  function renderProfileInsightBar(profileHandle) {
+    const profileHeader = document.querySelector('[data-testid="UserName"]');
+    if (!profileHeader) return;
+
+    const existingBar = profileHeader.querySelector("[data-x-reader-el='profile-insight']");
+    if (!settings.enableProfileInsights || !profileHandle) {
+      if (existingBar) existingBar.remove();
+      return;
+    }
+
+    const samples = Array.from(profileSamples.values());
+    if (samples.length < 3) {
+      if (existingBar) existingBar.remove();
+      return;
+    }
+
+    const median = Metrics.computeMedian(samples.map((s) => s.views));
+    const viralCount = samples.filter((s) => median >= 100 && s.views >= median * 3).length;
+    const viralRate = Math.round((viralCount / samples.length) * 100);
+    const sig = `${profileHandle}:${samples.length}:${median}:${viralCount}`;
+
+    if (existingBar && existingBar.dataset.xReaderSig === sig) return;
+    if (existingBar) existingBar.remove();
+
+    const bar = document.createElement("div");
+    bar.className = "x-reader-insight-bar";
+    bar.dataset.xReaderEl = "profile-insight";
+    bar.dataset.xReaderSig = sig;
+
+    const stats = document.createElement("span");
+    stats.className = "x-reader-insight-stats";
+    stats.textContent = `📊 已采样 ${samples.length} 帖 · 中位浏览 ${Metrics.formatCompactNumber(median)} · 3×爆款 ${viralCount} 条 (${viralRate}%)`;
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "x-reader-insight-btn";
+    copyBtn.textContent = "复制 Top 10 给 AI";
+    copyBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const top10 = [...samples].sort((a, b) => b.views - a.views).slice(0, 10);
+      const md = [
+        `# @${profileHandle} 高浏览推文 Top ${top10.length}（已采样 ${samples.length} 帖，中位浏览 ${Metrics.formatCompactNumber(median)}）`,
+        "",
+        ...top10.map((item, idx) => {
+          const vm = median >= 100 ? ` (${(item.views / median).toFixed(1)}×)` : "";
+          return `${idx + 1}. [${Metrics.formatCompactNumber(item.views)} 浏览${vm}] ${item.text}\n   链接：${item.url}`;
+        })
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(md);
+        copyBtn.textContent = "✓ 已复制";
+        window.setTimeout(() => {
+          copyBtn.textContent = "复制 Top 10 给 AI";
+        }, 1800);
+      } catch {
+        copyBtn.textContent = "复制失败";
+      }
+    });
+
+    bar.appendChild(stats);
+    bar.appendChild(copyBtn);
+    profileHeader.appendChild(bar);
+  }
+
   function renderAll() {
     scheduled = false;
     isMutating = true;
     try {
       syncThemeClass();
 
-      // Tweet author headers
+      const profileHandle = getProfileHandleFromPath(window.location.pathname);
+      if (profileHandle !== activeProfileHandle) {
+        activeProfileHandle = profileHandle;
+        profileSamples.clear();
+      }
+      const currentStatusId = getStatusIdFromPath(window.location.pathname);
+
+      // 1. Alias badges
       const tweetNames = document.querySelectorAll('[data-testid="User-Name"]');
       for (const el of tweetNames) {
-        renderContainer(el, "tweet");
+        renderAliasContainer(el, "tweet");
       }
 
-      // Profile page header
       const profileNames = document.querySelectorAll('[data-testid="UserName"]');
       for (const el of profileNames) {
-        renderContainer(el, "profile");
+        renderAliasContainer(el, "profile");
       }
 
-      // Following / search / suggestion user cells
       const userCells = document.querySelectorAll('[data-testid="UserCell"]');
       for (const el of userCells) {
-        renderContainer(el, "cell");
+        renderAliasContainer(el, "cell");
       }
+
+      // 2. Tweet velocity, viral multiple & comment noise filter
+      const currentMedian = profileSamples.size >= 3
+        ? Metrics.computeMedian(Array.from(profileSamples.values()).map((s) => s.views))
+        : 0;
+
+      const articles = document.querySelectorAll('article[data-testid="tweet"]');
+      for (const article of articles) {
+        renderTweetEnhancements(article, profileHandle, currentMedian, currentStatusId);
+      }
+
+      // 3. Profile summary insight bar + passive local profile meta capture
+      renderProfileInsightBar(profileHandle);
+      captureCurrentProfileMeta(profileHandle, currentMedian);
     } finally {
       isMutating = false;
     }
@@ -206,7 +651,6 @@
     const modal = document.createElement("div");
     modal.className = "x-alias-modal";
 
-    // Header
     const title = document.createElement("div");
     title.className = "x-alias-modal-title";
     const titleText = document.createElement("span");
@@ -218,7 +662,6 @@
     title.appendChild(handleSpan);
     modal.appendChild(title);
 
-    // Label input
     const labelField = document.createElement("div");
     labelField.className = "x-alias-field";
     const labelLbl = document.createElement("label");
@@ -232,7 +675,6 @@
     labelField.appendChild(labelInput);
     modal.appendChild(labelField);
 
-    // Category select
     const catField = document.createElement("div");
     catField.className = "x-alias-field";
     const catLbl = document.createElement("label");
@@ -249,7 +691,6 @@
     catField.appendChild(catSelect);
     modal.appendChild(catField);
 
-    // Note textarea
     const noteField = document.createElement("div");
     noteField.className = "x-alias-field";
     const noteLbl = document.createElement("label");
@@ -263,7 +704,6 @@
     noteField.appendChild(noteInput);
     modal.appendChild(noteField);
 
-    // Actions
     const actions = document.createElement("div");
     actions.className = "x-alias-modal-actions";
 
@@ -336,23 +776,18 @@
   }
 
   async function init() {
-    aliasMap = await Storage.loadAliases();
+    [aliasMap, settings, profileMetaMap] = await Promise.all([
+      Storage.loadAliases(),
+      Storage.loadSettings(),
+      Storage.loadProfileMeta()
+    ]);
     scheduleRender();
 
     const observer = new MutationObserver((mutations) => {
       if (isMutating) return;
-      // Ignore mutations that only touch our own injected badges/buttons/modals
       const hasExternalChange = mutations.some((m) => {
         const nodes = [...m.addedNodes, ...m.removedNodes];
-        return nodes.some((n) => {
-          if (n.nodeType !== 1) return true;
-          return (
-            !n.hasAttribute("data-x-alias-badge") &&
-            !n.hasAttribute("data-x-alias-add") &&
-            !n.hasAttribute("data-x-alias-profile-row") &&
-            !n.classList.contains("x-alias-modal-backdrop")
-          );
-        });
+        return nodes.some((n) => !isOwnExtensionNode(n));
       });
       if (hasExternalChange) {
         scheduleRender();
@@ -362,8 +797,13 @@
 
     if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === "local" && changes[Storage.STORAGE_KEY]) {
+        if (areaName !== "local") return;
+        if (changes[Storage.STORAGE_KEY]) {
           aliasMap = Storage.sanitizeAliasMap(changes[Storage.STORAGE_KEY].newValue || {});
+          scheduleRender();
+        }
+        if (changes[Storage.SETTINGS_KEY]) {
+          settings = Storage.sanitizeSettings(changes[Storage.SETTINGS_KEY].newValue);
           scheduleRender();
         }
       });
@@ -371,7 +811,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { extractHandleFromContainer, findInsertAnchor };
+    module.exports = { extractHandleFromContainer, findInsertAnchor, getProfileHandleFromPath, getStatusIdFromPath };
   }
 
   if (typeof document !== "undefined" && document.body) {

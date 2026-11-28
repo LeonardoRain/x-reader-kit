@@ -21,30 +21,98 @@
       </div>
     </header>
 
-    <section class="add-card">
-      <div class="form-row">
-        <input id="inputHandle" type="text" placeholder="@handle（如 sama）" maxlength="32" />
-        <input id="inputLabel" type="text" placeholder="标签（如 OpenAI 掌门人）" maxlength="40" />
-      </div>
-      <div class="form-row">
-        <select id="selectCategory"></select>
-        <input id="inputNote" type="text" placeholder="详细备注（悬停显示，可选）" maxlength="200" />
-        <button id="btnSave" class="primary-btn">保存</button>
-      </div>
-      <div id="statusMsg" class="status-msg" aria-live="polite"></div>
-    </section>
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="aliases" role="tab">备注管理</button>
+      <button class="tab-btn" data-tab="hot" role="tab">本地热帖 <span class="tab-count" id="hotCount">0</span></button>
+      <button class="tab-btn" data-tab="settings" role="tab">功能开关</button>
+    </nav>
 
-    <section class="filter-bar">
-      <input id="inputSearch" type="search" placeholder="搜索 @用户名、标签或备注..." />
-      <select id="filterCategory">
-        <option value="all">全部分类</option>
-      </select>
-    </section>
+    <!-- Tab 1: Aliases -->
+    <div class="tab-panel active" id="panel-aliases">
+      <section class="add-card">
+        <div class="form-row">
+          <input id="inputHandle" type="text" placeholder="@handle（如 sama）" maxlength="32" />
+          <input id="inputLabel" type="text" placeholder="标签（如 OpenAI 掌门人）" maxlength="40" />
+        </div>
+        <div class="form-row">
+          <select id="selectCategory"></select>
+          <input id="inputNote" type="text" placeholder="详细备注（悬停显示，可选）" maxlength="200" />
+          <button id="btnSave" class="primary-btn">保存</button>
+        </div>
+        <div id="statusMsg" class="status-msg" aria-live="polite"></div>
+      </section>
 
-    <main id="aliasList" class="alias-list"></main>
+      <section class="filter-bar">
+        <input id="inputSearch" type="search" placeholder="搜索 @用户名、标签或备注..." />
+        <select id="filterCategory">
+          <option value="all">全部分类</option>
+        </select>
+      </section>
+
+      <main id="aliasList" class="alias-list"></main>
+    </div>
+
+    <!-- Tab 2: Local Hot Posts -->
+    <div class="tab-panel" id="panel-hot">
+      <section class="filter-bar">
+        <select id="hotSort">
+          <option value="perHour">按每小时流速排序</option>
+          <option value="views">按总浏览数排序</option>
+          <option value="seenAt">按最近刷到排序</option>
+        </select>
+        <button id="btnClearHot" class="mini-btn danger">清空记录</button>
+      </section>
+      <main id="hotList" class="alias-list"></main>
+    </div>
+
+    <!-- Tab 3: Feature Toggles -->
+    <div class="tab-panel" id="panel-settings">
+      <main class="settings-list">
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">用户备注与身份标签</div>
+            <div class="setting-desc">在时间线、个人主页和关注列表显示中文身份胶囊，点击即可内联编辑</div>
+          </div>
+          <input type="checkbox" id="toggleAliasBadges" />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">推文浏览流速徽标</div>
+            <div class="setting-desc">显示每小时浏览速度（1K/h 橙红，10K/h 实心红），一眼识别起量热帖</div>
+          </div>
+          <input type="checkbox" id="toggleVelocity" />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">博主主页爆款倍数与洞察条</div>
+            <div class="setting-desc">计算博主浏览中位数，给 3× 以上爆款标金色，并支持一键复制 Top 10 给 AI</div>
+          </div>
+          <input type="checkbox" id="toggleProfileInsights" />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">评论区本地去噪（温和折叠）</div>
+            <div class="setting-desc">仅在推文详情页回复区标记疑似黄推/引流/诈骗评论，点击可随时展开，绝不自动拉黑</div>
+          </div>
+          <input type="checkbox" id="toggleCommentFilter" />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">本地热帖自动采集</div>
+            <div class="setting-desc">刷 X 时自动把高流速（≥1K/h）推文记录到「本地热帖」，纯本地存储不上传</div>
+          </div>
+          <input type="checkbox" id="toggleHotPostCapture" />
+        </label>
+      </main>
+    </div>
   </div>
 
   <script src="presets.js"></script>
+  <script src="metrics.js"></script>
   <script src="storage.js"></script>
   <script src="popup.js"></script>
 </body>
