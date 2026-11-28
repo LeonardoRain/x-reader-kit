@@ -81,7 +81,8 @@ async function clipToNotion(clip, settings) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = data.message || `HTTP ${res.status}`;
+    const rawDetail = String(data.message || `HTTP ${res.status}`);
+    const detail = rawDetail.length > 160 ? `${rawDetail.slice(0, 160)}...` : rawDetail;
     if (res.status === 401) {
       throw new Error("Notion Token 无效或已过期，请检查配置");
     }

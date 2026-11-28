@@ -98,7 +98,7 @@
         object: "block",
         type: "callout",
         callout: {
-          icon: { type: "emoji", emoji: "𝕏" },
+          icon: { type: "emoji", emoji: "📝" },
           color: "blue_background",
           rich_text: [
             { type: "text", text: { content: `${metaParts.join("  |  ")}\n原帖链接：` } },

@@ -236,6 +236,11 @@ test("notion: buildNotionPagePayload creates valid page and database payloads wi
   assert.ok(payload.properties.title.title[0].text.content.includes("@sama"));
   assert.ok(payload.children.some((b) => b.type === "callout"));
   assert.ok(payload.children.some((b) => b.type === "image"));
+  // Regression guard: Notion API rejects non-emoji Unicode symbols like 𝕏 in icon.emoji
+  const emojiRe = /\p{Extended_Pictographic}/u;
+  assert.match(payload.icon.emoji, emojiRe);
+  const calloutBlock = payload.children.find((b) => b.type === "callout");
+  assert.match(calloutBlock.callout.icon.emoji, emojiRe);
 
   const dbPayload = Notion.buildNotionPagePayload(
     { handle: "dotey", text: "测试数据库归档", url: "https://x.com/dotey/status/456" },
