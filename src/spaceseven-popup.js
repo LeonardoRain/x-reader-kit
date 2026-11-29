@@ -4,6 +4,9 @@
     key = document.querySelector("#space-token"),
     status = document.querySelector("#space-status");
   let current = await chrome.storage.local.get(["spaceOrigin", "spaceToken", "spaceSites"]);
+  const targetField = document.querySelector("#space-target");
+  const { spaceTarget } = await chrome.storage.session.get("spaceTarget");
+  targetField.value = spaceTarget && spaceTarget.origin === current.spaceOrigin ? spaceTarget.id : "";
   base.value = current.spaceOrigin || "";
   const boxes = [...document.querySelectorAll("[data-space-site]")];
   function render() {
@@ -18,6 +21,7 @@
   document.querySelector("#space-save").addEventListener("click", async () => {
     try {
       const spaceOrigin = origin(base.value);
+      const targetId = XReaderSpace.targetId(targetField.value, spaceOrigin);
       const spaceToken =
         key.value.trim() || (spaceOrigin === current.spaceOrigin && current.spaceToken);
       if (!spaceToken) throw new Error("请填写此后台签发的收录令牌");
@@ -33,13 +37,15 @@
       try {
         await XReaderSpace.syncSiteScripts(chrome.scripting, spaceSites);
         await chrome.storage.local.set({ spaceOrigin, spaceToken, spaceSites });
+        if (targetId) await chrome.storage.session.set({spaceTarget:{origin:spaceOrigin,id:targetId}});
+        else await chrome.storage.session.remove("spaceTarget");
       } catch (error) {
         await XReaderSpace.syncSiteScripts(chrome.scripting, previousSites);
         throw error;
       }
       current = { spaceOrigin, spaceToken, spaceSites };
       render();
-      status.textContent = "已保存，请刷新已打开的平台页面";
+      status.textContent = targetId ? "已指定原单，下一次收藏会补到此单" : "已保存，请刷新已打开的平台页面";
     } catch (err) {
       status.textContent = err.message;
     }

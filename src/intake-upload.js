@@ -51,7 +51,7 @@
         }
         status.textContent = "正在关联原收录单…";
         const intake = await request(
-          "/api/v1/thinking/intake",
+          "/api/v1/thinking/intake/" + encodeURIComponent(intakeId) + "/material",
           "application/json",
           JSON.stringify({ sourceUrl, platform, files: [uploaded] }),
         );

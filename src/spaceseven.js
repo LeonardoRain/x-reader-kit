@@ -13,6 +13,18 @@
       throw new Error("请填写 HTTPS 后台地址");
     return url.origin;
   }
+  function targetId(value, base) {
+    const input = value.trim();
+    if (!input) return "";
+    let id = input;
+    if (input.includes("/")) {
+      const parsed = new URL(input);
+      if (parsed.origin !== base || parsed.pathname !== "/thinking/intake") throw new Error("请粘贴当前后台的收录单链接");
+      id = parsed.searchParams.get("id") || "";
+    }
+    if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) throw new Error("收录单编号无效");
+    return id;
+  }
   function patterns(platform) {
     return sites[platform].map((host) => `https://${host}/*`);
   }
@@ -162,6 +174,7 @@
     sites,
     origin,
     patterns,
+    targetId,
     meta,
     text,
     https,

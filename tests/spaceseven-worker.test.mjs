@@ -39,6 +39,8 @@ function browserMock(waitingMaterial = false) {
         },
       },
       session: {
+        async get(key){ return {[key]:session[key]}; },
+        async remove(key){ delete session[key]; },
         async set(values) {
           Object.assign(session, values);
         },
@@ -128,4 +130,17 @@ test("existing Notion command uses independent config and endpoint with SpaceSev
   assert.equal(bg.requests.length, 1);
   assert.equal(bg.requests[0].url, "https://api.notion.com/v1/pages");
   assert.equal(bg.requests[0].request.headers.Authorization, "Bearer fixture-notion-token");
+});
+
+test("explicit supplement uses the named intake once; a different backend cannot receive it",async()=>{
+  const bg=browserMock(), id="dd0638cf-3187-4348-ae68-6b088ddb03e7";
+  const message={type:"X_READER_CLIP_SPACESEVEN",clip};
+  bg.session.spaceTarget={origin:"https://other.example",id};
+  assert.equal((await bg.send(message)).ok,false); assert.equal(bg.requests.length,0);
+  bg.session.spaceTarget={origin:bg.storage.spaceOrigin,id};
+  assert.equal((await bg.send(message)).ok,true);
+  assert.equal(bg.requests[0].url,bg.storage.spaceOrigin+"/api/v1/thinking/intake/"+id+"/material");
+  assert.equal(bg.session.spaceTarget,undefined);
+  assert.equal((await bg.send(message)).ok,true);
+  assert.equal(bg.requests[1].url,bg.storage.spaceOrigin+"/api/v1/thinking/intake");
 });

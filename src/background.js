@@ -185,7 +185,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           throw new Error("此平台未启用收藏");
         }
       }
-      const res = await fetch(base + (test ? "/api/v1/thinking/intake-check" : "/api/v1/thinking/intake"), {
+      const target = message.type === "X_READER_CLIP_SPACESEVEN" ? (await chrome.storage.session.get("spaceTarget")).spaceTarget : null;
+      if (target && target.origin !== base) throw new Error("请重新指定当前后台的收录单");
+      const endpoint = test ? "/api/v1/thinking/intake-check" : target
+        ? "/api/v1/thinking/intake/" + encodeURIComponent(XReaderSpace.targetId(target.id, base)) + "/material"
+        : "/api/v1/thinking/intake";
+      const res = await fetch(base + endpoint, {
         method: test ? "GET" : "POST", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000),
         headers: { Authorization: "Bearer " + spaceToken, "Content-Type": "application/json" },
         ...(!test && { body: JSON.stringify(message.clip) })
@@ -193,6 +198,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const body = await res.json();
       if (!res.ok || !body.ok) throw new Error(body.error?.message || "提交失败，请检查后台地址");
       if (!test && typeof body.data?.id !== "string") throw new Error("后台未返回收录单编号");
+      if (target) await chrome.storage.session.remove("spaceTarget");
       if (message.type === "X_READER_SPACE_SUPPLEMENT") {
         if (!body.data.waitingMaterial) throw new Error("收录单暂未等待素材，可打开收录单查看");
         const ticket = crypto.randomUUID();
