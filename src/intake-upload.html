@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>补交音视频 · SpaceSeven</title>
+  <link rel="stylesheet" href="intake-upload.css">
+</head>
+<body>
+  <main>
+    <h1>补交音视频</h1>
+    <p id="source"></p>
+    <form><label for="recording">音频或视频文件，最大 500 MB</label>
+      <input id="recording" type="file" accept="audio/*,video/*" required disabled>
+      <button type="submit" disabled>提交到收录单</button>
+    </form>
+    <p id="status" role="status"></p>
+    <a id="open" target="_blank" rel="noopener noreferrer" hidden>打开收录单 ↗</a>
+  </main>
+  <script src="spaceseven.js"></script><script src="intake-upload.js"></script>
+</body>
+</html>

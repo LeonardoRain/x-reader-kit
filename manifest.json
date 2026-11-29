@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "X Reader Kit",
-  "version": "1.3.0",
-  "description": "面向深度阅读者的 X (Twitter) 增强工具箱：用户备注与悬浮名片、信息流一键翻译、一键剪藏到 Notion、右侧栏净化、广告与垃圾帖过滤、推文流速与主页洞察。",
+  "version": "1.4.0",
+  "description": "面向深度阅读者的 X (Twitter) 增强工具箱：用户备注与悬浮名片、信息流一键翻译、一键剪藏到 Notion、跨平台收藏到 SpaceSeven、右侧栏净化、广告与垃圾帖过滤、推文流速与主页洞察。",
   "permissions": [
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
     "https://translate.googleapis.com/*",
@@ -42,6 +43,8 @@
         "src/filter.js",
         "src/translate.js",
         "src/storage.js",
+        "src/spaceseven.js",
+        "src/sites/x.js",
         "src/content.js"
       ],
       "css": [

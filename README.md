@@ -2,11 +2,19 @@
 
 > 面向深度阅读者的 **X (Twitter) 浏览器阅读增强工具箱**（Chrome / Tabbit / Edge / Brave 通用，Manifest V3）。
 
-**X Reader Kit** 专为「只读不发帖、重度追踪全球 AI 与前沿技术」的 X 深度阅读者打造。**纯本地运行、零后端依赖、零账号风控、无需编译打包**，克隆下来即可直接加载到浏览器使用。
+**X Reader Kit** 专为「只读不发帖、重度追踪全球 AI 与前沿技术」的 X 深度阅读者打造。扩展使用原生 Manifest V3，克隆后即可加载。备注、过滤和热帖缓存保存在本机，翻译与剪藏按已启用的功能调用相应服务。
 
 ---
 
-## 核心特性（v1.3）
+## 收藏到 SpaceSeven（v1.4.0）
+
+在 SpaceSeven 后台收录台签发一枚设备专用的收录令牌。在扩展的「功能开关 → SpaceSeven」里填写 HTTPS 管理后台地址与令牌，勾选要使用的平台并保存。浏览器会为所选网站和后台地址请求访问权限。点「测试连接」后刷新已打开的作品页。
+
+- X 推文按钮行提供「收藏到 SpaceSeven」。在串推详情页收藏主帖时，扩展会一并提交已渲染的同作者连续发言、引用来源、图片和可读取的视频地址。
+- 小红书、抖音、YouTube 和 B 站在作品页显示收藏按钮。能读取的正文、字幕或媒体地址随链接提交，B 站保留分 P。
+- 点击「已收藏」可打开原收录单并查看进度。如果后台显示「等待补素材」，可以从原帖点「补交音视频」选择本机文件（最大 500 MB），也可以回后台补正文、图片或字幕。令牌吊销后，在后台重新签发并替换本机令牌。
+
+## 原有阅读功能
 
 ### 1. 一键剪藏推文到 Notion（内置 Notion Clipper）
 - 每条推文下方提供 **`📥 存 Notion`** 按钮，点击后自动将推文**原文、中文译文（如已翻译）、作者身份标签、发布时间、浏览量、原图与原帖链接**排版成结构化页面写入你的 Notion 笔记库。
@@ -70,7 +78,7 @@ git clone https://github.com/LeonardoRain/x-reader-kit.git
 
 ```text
 x-reader-kit/
-├── manifest.json         # Manifest V3 清单（仅申请本地 storage 权限）
+├── manifest.json         # Manifest V3 清单与基础权限
 ├── icons/                # 16 / 48 / 128px 扩展图标
 ├── src/
 │   ├── presets.js        # 67 位博主预置标签、分类配色与已核验粉丝数快照
@@ -78,23 +86,27 @@ x-reader-kit/
 │   ├── filter.js         # 评论区垃圾/黄推/引流本地规则引擎
 │   ├── storage.js        # 本地存储、设置开关、热帖池与博主画像缓存
 │   ├── content.js/css    # X 页面注入逻辑、悬浮名片、内联编辑与深浅色样式
+│   ├── sites/            # 各平台取材与收藏入口
+│   ├── spaceseven*.js    # 收藏设置与按需注册
 │   └── popup.html/css/js # 备注管理 / 本地热帖 / 功能开关三合一面板
 └── tests/
-    └── storage.test.mjs  # Node 内置单元测试（零外部依赖）
+    ├── storage.test.mjs  # 备注、阅读与 Notion 原有行为
+    └── spaceseven*.mjs   # 脱敏页面、授权注册与后台消息回归
 ```
 
 运行测试（需要 Node.js 20+）：
 
 ```bash
-node --test tests/storage.test.mjs
+npm ci
+npm test
 ```
 
 ---
 
 ## 隐私与安全声明
 
-- 仅申请 `storage` 本地存储权限；
-- **零外部网络请求、不读取 Cookie/Token、无全站数据上报、无自动拉黑/发帖接口调用**；
+- `storage` 保存本机设置与令牌，`scripting` 为选中的平台注册取材脚本。网站权限在启用平台时申请，取消勾选会移除对应脚本。
+- 收录令牌存储在 `chrome.storage.local`，设置界面只回显末四位。点击收藏时，扩展向你配置的后台提交原帖素材。翻译和 Notion 继续使用各自的服务及凭证。
 - 全部页面文本渲染均采用安全纯文本节点（防 XSS）。
 
 ## License

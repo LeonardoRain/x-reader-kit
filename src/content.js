@@ -12,6 +12,7 @@
 
   let aliasMap = {};
   let profileMetaMap = {};
+  let spaceEnabled = false;
   let settings = { ...Storage.DEFAULT_SETTINGS };
   let scheduled = false;
   let isMutating = false;
@@ -404,7 +405,7 @@
     const statusPath = statusAnchor ? statusAnchor.getAttribute("href") : "";
     const statusIdMatch = (statusPath || "").match(/\/status\/(\d+)/);
     const statusId = statusIdMatch ? statusIdMatch[1] : "";
-    const url = statusPath ? `https://x.com${statusPath}` : "";
+    const url = statusPath ? new URL(statusPath, "https://x.com").href : "";
 
     // Views link points to /status/<id>/analytics
     let views = null;
@@ -476,12 +477,13 @@
     );
     const showNotion = Boolean(settings.enableNotionClip && data && data.url && (rawText || article.querySelector('img[src*="pbs.twimg.com/media/"]')));
 
-    if (!showTranslate && !showNotion) {
+    const showSpace = spaceEnabled && data?.url;
+    if (!showSpace && !showTranslate && !showNotion) {
       if (existingWrap) existingWrap.remove();
       return;
     }
 
-    const sig = `${showTranslate ? 1 : 0}|${showNotion ? 1 : 0}|${rawText.length}|${data.url || ""}`;
+    const sig = `${showSpace ? 1 : 0}|${showTranslate ? 1 : 0}|${showNotion ? 1 : 0}|${rawText.length}|${data.url || ""}`;
     if (existingWrap && existingWrap.dataset.xReaderSig === sig) {
       return;
     }
@@ -659,6 +661,12 @@
       });
 
       btnRow.appendChild(clipBtn);
+    }
+
+    if (showSpace) {
+      btnRow.appendChild(XReaderSpace.button(() =>
+        XReaderClipThread(article, new URL(location.href), extractTweetMetrics, extractTweetImages)
+      ));
     }
 
     wrap.appendChild(btnRow);
@@ -1063,6 +1071,7 @@
   }
 
   async function init() {
+    spaceEnabled = ((await chrome.storage.local.get("spaceSites")).spaceSites || []).includes("x");
     [aliasMap, settings, profileMetaMap] = await Promise.all([
       Storage.loadAliases(),
       Storage.loadSettings(),
@@ -1085,6 +1094,7 @@
     if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName !== "local") return;
+        if (changes.spaceSites) { spaceEnabled = (changes.spaceSites.newValue || []).includes("x"); scheduleRender(); }
         if (changes[Storage.STORAGE_KEY]) {
           aliasMap = Storage.sanitizeAliasMap(changes[Storage.STORAGE_KEY].newValue || {});
           scheduleRender();

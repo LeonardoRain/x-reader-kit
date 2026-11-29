@@ -1,0 +1,6 @@
+{
+  "bilibili": {"url":"https://www.bilibili.com/video/BV17x411w7KC/?p=3","html":"<meta property='og:title' content='总标题'><div id='multi_page'><div class='on'><span class='part'>第三集</span></div></div><span class='up-name'>作者</span>","fields":{"sourceId":"BV17x411w7KC:p3","title":"第三集","authorName":"作者"}},
+  "douyin":{"url":"https://www.douyin.com/video/712345","html":"<meta property='og:title' content='作品'><video src='https://v.douyinvod.com/audio.mp4'></video>","fields":{"sourceId":"712345","title":"作品","mediaUrl":"https://v.douyinvod.com/audio.mp4"}},
+  "xhs":{"url":"https://www.xiaohongshu.com/explore/a123","html":"<div id='noteContainer'><h1 id='detail-title'>图文</h1><p id='detail-desc'>正文段落</p><div class='swiper-slide'><img src='https://a.xhscdn.com/1.jpg'><img src='https://a.xhscdn.com/2.jpg'></div></div>","fields":{"sourceId":"a123","title":"图文","text":"正文段落","images":[{"url":"https://a.xhscdn.com/1.jpg","index":0},{"url":"https://a.xhscdn.com/2.jpg","index":1}]}},
+  "youtube":{"url":"https://www.youtube.com/watch?v=aBcD1234567","html":"<meta property='og:title' content='采访'><ytd-watch-metadata><div id='owner'><div id='channel-name'>频道</div></div></ytd-watch-metadata>","fields":{"sourceId":"aBcD1234567","title":"采访","authorName":"频道"}}
+}

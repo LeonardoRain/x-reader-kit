@@ -1,0 +1,6 @@
+:root { color-scheme: light dark; font: 16px/1.6 system-ui,sans-serif; }
+main { width: min(36rem, calc(100% - 3rem)); margin: 10vh auto; }
+h1 { font-size: 1.55rem; }
+form { display: grid; gap: 1rem; }
+button { justify-self: start; padding: .55rem 1rem; cursor: pointer; }
+#source { overflow-wrap: anywhere; }

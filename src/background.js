@@ -1,4 +1,4 @@
-importScripts("presets.js", "storage.js", "translate.js", "notion.js");
+importScripts("presets.js", "storage.js", "translate.js", "notion.js", "spaceseven.js");
 
 const Storage = globalThis.XAliasStorage;
 const Translate = globalThis.XReaderTranslate;
@@ -165,6 +165,45 @@ async function clipToNotion(clip, settings) {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message) return false;
 
+  if (["X_READER_CLIP_SPACESEVEN", "X_READER_SPACE_TEST", "X_READER_SPACE_SUPPLEMENT"].includes(message.type)) {
+    (async () => {
+      if (_sender.id !== chrome.runtime.id) throw new Error("无效的收藏请求");
+      const test = message.type === "X_READER_SPACE_TEST";
+      const { spaceOrigin, spaceToken, spaceSites = [] } = await chrome.storage.local.get(["spaceOrigin", "spaceToken", "spaceSites"]);
+      if (!spaceOrigin || !spaceToken) throw new Error("请先配置 SpaceSeven 后台地址和收录令牌");
+      const base = XReaderSpace.origin(spaceOrigin);
+      if (test) {
+        if (_sender.url !== chrome.runtime.getURL("src/popup.html")) throw new Error("请从扩展设置测试连接");
+      } else {
+        const platform = message.clip?.platform;
+        const allowed = XReaderSpace.sites[platform];
+        const validPage = (value) => {
+          const url = new URL(value);
+          return url.protocol === "https:" && !url.username && !url.password && !url.port && allowed?.includes(url.hostname);
+        };
+        if (!spaceSites.includes(platform) || !validPage(_sender.url) || !validPage(message.clip.sourceUrl)) {
+          throw new Error("此平台未启用收藏");
+        }
+      }
+      const res = await fetch(base + (test ? "/api/v1/thinking/intake-check" : "/api/v1/thinking/intake"), {
+        method: test ? "GET" : "POST", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000),
+        headers: { Authorization: "Bearer " + spaceToken, "Content-Type": "application/json" },
+        ...(!test && { body: JSON.stringify(message.clip) })
+      });
+      const body = await res.json();
+      if (!res.ok || !body.ok) throw new Error(body.error?.message || "提交失败，请检查后台地址");
+      if (!test && typeof body.data?.id !== "string") throw new Error("后台未返回收录单编号");
+      if (message.type === "X_READER_SPACE_SUPPLEMENT") {
+        if (!body.data.waitingMaterial) throw new Error("收录单暂未等待素材，可打开收录单查看");
+        const ticket = crypto.randomUUID();
+        await chrome.storage.session.set({ ["upload-" + ticket]: { platform: message.clip.platform, sourceUrl: message.clip.sourceUrl, origin: base, intakeId: body.data.id } });
+        await chrome.tabs.create({ url: chrome.runtime.getURL("src/intake-upload.html") + "#" + ticket });
+        return { ok: true };
+      }
+      return test ? { ok: true } : { ok: true, waitingMaterial: Boolean(body.data.waitingMaterial), url: base + "/thinking/intake?id=" + encodeURIComponent(body.data.id) };
+    })().then(sendResponse, (err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
   if (message.type === "X_READER_TRANSLATE") {
     (async () => {
       try {
