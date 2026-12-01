@@ -462,6 +462,10 @@ body {
   border-color: #0284c7;
 }
 
+.primary-column-width-input {
+  width: 76px;
+}
+
 .ai-config-fields {
   display: flex;
   flex-direction: column;

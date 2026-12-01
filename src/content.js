@@ -50,6 +50,13 @@
     return false;
   }
 
+  function applyPrimaryColumnWidth() {
+    const root = document.documentElement;
+    const percent = settings.primaryColumnWidthPercent;
+    root.classList.toggle("x-reader-wide-layout", percent > 100);
+    root.style.setProperty("--x-reader-primary-width", `${600 * percent / 100}px`);
+  }
+
   function applySidebarCleaning() {
     document.documentElement.classList.toggle("x-reader-clean-sidebar", !!settings.enableCleanSidebar);
     const sidebar = document.querySelector('[data-testid="sidebarColumn"]');
@@ -1077,6 +1084,7 @@
       Storage.loadSettings(),
       Storage.loadProfileMeta()
     ]);
+    applyPrimaryColumnWidth();
     scheduleRender();
 
     const observer = new MutationObserver((mutations) => {
@@ -1101,6 +1109,7 @@
         }
         if (changes[Storage.SETTINGS_KEY]) {
           settings = Storage.sanitizeSettings(changes[Storage.SETTINGS_KEY].newValue);
+          applyPrimaryColumnWidth();
           scheduleRender();
         }
       });

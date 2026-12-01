@@ -664,6 +664,38 @@ html.x-alias-dark .x-reader-clip-tip.error {
   display: none !important;
 }
 
+@media (min-width: 1280px) {
+  html.x-reader-wide-layout main[role="main"]:has([data-testid="primaryColumn"]) {
+    min-width: 0 !important;
+  }
+
+  /* X caps both the main wrapper and the primary column at desktop widths. */
+  html.x-reader-wide-layout main[role="main"] > div:has([data-testid="primaryColumn"]) {
+    width: max-content !important;
+    max-width: 100% !important;
+  }
+
+  html.x-reader-wide-layout main[role="main"] div:has(> [data-testid="primaryColumn"]) {
+    max-width: 100% !important;
+  }
+
+  html.x-reader-wide-layout main[role="main"] div:has(> [data-testid="primaryColumn"]):has(> [data-testid="sidebarColumn"]) {
+    column-gap: 30px;
+  }
+
+  html.x-reader-wide-layout main[role="main"] [data-testid="primaryColumn"] {
+    width: var(--x-reader-primary-width) !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex: 0 1 auto !important;
+  }
+
+  html.x-reader-wide-layout main[role="main"] [data-testid="primaryColumn"] > div,
+  html.x-reader-wide-layout main[role="main"] [data-testid="primaryColumn"] .r-1ye8kvj {
+    max-width: 100% !important;
+  }
+}
+
 html.x-reader-clean-sidebar [data-testid="sidebarColumn"] [aria-label*="时间线：趋势"],
 html.x-reader-clean-sidebar [data-testid="sidebarColumn"] [aria-label*="Timeline: Trending"],
 html.x-reader-clean-sidebar [data-testid="sidebarColumn"] aside[aria-label*="推荐关注"],

@@ -174,6 +174,16 @@ test("storage: sanitizeSettings and mergeHotPosts work cleanly", () => {
   assert.equal(merged[1].views, 5000);
 });
 
+test("storage: X column width defaults for old settings and accepts only whole percentages from 100 to 200", () => {
+  assert.equal(Storage.sanitizeSettings({ enableCleanSidebar: false }).primaryColumnWidthPercent, 150);
+  for (const width of [100, 125, 200]) {
+    assert.equal(Storage.sanitizeSettings({ primaryColumnWidthPercent: width }).primaryColumnWidthPercent, width);
+  }
+  for (const width of [99, 201, 150.5, "175", NaN]) {
+    assert.equal(Storage.sanitizeSettings({ primaryColumnWidthPercent: width }).primaryColumnWidthPercent, 150);
+  }
+});
+
 test("translate: needsTranslation distinguishes English posts from Chinese posts with tech terms", () => {
   assert.equal(
     Translate.needsTranslation("It feels almost inevitable to me that there are a few more big steps in AI progress."),

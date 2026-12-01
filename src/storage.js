@@ -18,6 +18,7 @@
     enableProfileInsights: true,
     enableCommentFilter: true,
     enableHotPostCapture: true,
+    primaryColumnWidthPercent: 150,
     translateProvider: "google",
     aiBaseUrl: "https://api.openai.com/v1",
     aiModel: "gpt-4o-mini",
@@ -191,6 +192,10 @@
       if (typeof raw[key] === "boolean") {
         res[key] = raw[key];
       }
+    }
+    const width = raw.primaryColumnWidthPercent;
+    if (Number.isInteger(width) && width >= 100 && width <= 200) {
+      res.primaryColumnWidthPercent = width;
     }
     if (raw.translateProvider === "google" || raw.translateProvider === "ai") {
       res.translateProvider = raw.translateProvider;

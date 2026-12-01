@@ -68,6 +68,15 @@
     <!-- Tab 3: Feature Toggles -->
     <div class="tab-panel" id="panel-settings">
       <main class="settings-list">
+        <form id="primaryColumnWidthForm" class="setting-card">
+          <label class="setting-title" for="inputPrimaryColumnWidth">X 主内容栏宽度</label>
+          <div id="primaryColumnWidthHint" class="setting-desc">输入 100–200。150% 加宽一半，100% 恢复原宽。窄窗口自动沿用 X 的布局。</div>
+          <div class="setting-card-footer">
+            <div><input id="inputPrimaryColumnWidth" class="setting-input primary-column-width-input" type="number" min="100" max="200" step="1" aria-describedby="primaryColumnWidthHint" required /> %</div>
+            <button type="submit" class="primary-btn">保存宽度</button>
+          </div>
+          <span id="primaryColumnWidthStatus" class="status-msg" role="status"></span>
+        </form>
         <div class="setting-card">
           <div class="setting-title">收藏到 SpaceSeven</div>
           <label>后台地址<input id="space-origin" type="url" class="setting-input" placeholder="https://…" /></label>

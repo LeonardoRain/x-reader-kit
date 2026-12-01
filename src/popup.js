@@ -22,6 +22,9 @@
     hotSort: document.getElementById("hotSort"),
     btnClearHot: document.getElementById("btnClearHot"),
     hotList: document.getElementById("hotList"),
+    primaryColumnWidthForm: document.getElementById("primaryColumnWidthForm"),
+    inputPrimaryColumnWidth: document.getElementById("inputPrimaryColumnWidth"),
+    primaryColumnWidthStatus: document.getElementById("primaryColumnWidthStatus"),
     toggleAliasBadges: document.getElementById("toggleAliasBadges"),
     toggleTranslate: document.getElementById("toggleTranslate"),
     toggleCleanSidebar: document.getElementById("toggleCleanSidebar"),
@@ -265,6 +268,7 @@
   }
 
   function renderSettings() {
+    els.inputPrimaryColumnWidth.value = settings.primaryColumnWidthPercent;
     els.toggleAliasBadges.checked = settings.enableAliasBadges;
     els.toggleTranslate.checked = settings.enableTranslate;
     els.toggleCleanSidebar.checked = settings.enableCleanSidebar;
@@ -386,6 +390,22 @@
     els.btnClearHot.addEventListener("click", async () => {
       hotPosts = await Storage.clearHotPosts();
       renderHotList();
+    });
+
+    els.primaryColumnWidthForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = event.submitter;
+      button.disabled = true;
+      try {
+        settings = await Storage.saveSettings({ primaryColumnWidthPercent: els.inputPrimaryColumnWidth.valueAsNumber });
+        els.primaryColumnWidthStatus.textContent = `已保存 ${settings.primaryColumnWidthPercent}%`;
+        els.primaryColumnWidthStatus.classList.remove("error");
+      } catch {
+        els.primaryColumnWidthStatus.textContent = "保存失败，请重试";
+        els.primaryColumnWidthStatus.classList.add("error");
+      } finally {
+        button.disabled = false;
+      }
     });
 
     bindSettingToggle(els.toggleAliasBadges, "enableAliasBadges");
