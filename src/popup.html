@@ -14,12 +14,21 @@
         <span class="brand-badge" id="totalCount">0 条备注</span>
       </div>
       <div class="header-actions">
-        <button id="btnExport" class="icon-btn" title="导出 JSON 备份">导出</button>
-        <button id="btnImport" class="icon-btn" title="导入 JSON 备注">导入</button>
+        <button id="btnExport" class="icon-btn" title="导出备注 JSON 备份（不含令牌）">导出</button>
+        <button id="btnImport" class="icon-btn" title="导入备注或完整配置 JSON">导入</button>
         <button id="btnMergePresets" class="icon-btn" title="合并内置预置（保留已有修改）">补全预置</button>
         <input id="fileImport" type="file" accept="application/json,.json" hidden />
       </div>
     </header>
+
+    <section id="permissionBanner" class="permission-banner" hidden>
+      <div class="permission-banner-info">
+        <div id="permissionBannerTitle" class="permission-banner-title">已同步配置，待一键授权启用</div>
+        <div id="permissionBannerDesc" class="permission-banner-desc"></div>
+        <div id="permissionBannerStatus" class="status-msg" role="status"></div>
+      </div>
+      <button id="btnAuthorizeAll" type="button" class="primary-btn">一键授权启用</button>
+    </section>
 
     <nav class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="aliases" role="tab">备注管理</button>
@@ -85,6 +94,20 @@
           <div><label><input type="checkbox" data-space-site="x"/> X</label> <label><input type="checkbox" data-space-site="xhs"/> 小红书</label> <label><input type="checkbox" data-space-site="douyin"/> 抖音</label> <label><input type="checkbox" data-space-site="youtube"/> YouTube</label> <label><input type="checkbox" data-space-site="bilibili"/> B 站</label> </div>
           <div class="setting-card-footer"><button id="space-test" type="button">测试连接</button><button id="space-save" type="button" class="primary-btn">保存设置</button></div>
           <span id="space-status" role="status" class="status-msg"></span>
+        </div>
+        <div class="setting-card">
+          <div class="setting-title">跨浏览器 / 换机配置同步</div>
+          <div class="setting-desc">导出为项目根目录的 local.config.json（已被 Git 忽略），换浏览器、换 Google 账号或换机加载本地目录时会自动回填配置。</div>
+          <label class="sync-secret-toggle">
+            <input type="checkbox" id="chkExportSecrets" checked />
+            <span>导出包含令牌与 API Key（仅限个人保管，勿分享或提交 Git）</span>
+          </label>
+          <div class="sync-actions">
+            <button id="btnExportFullConfig" type="button" class="primary-btn">导出 local.config.json</button>
+            <button id="btnImportFullConfig" type="button" class="mini-btn">导入配置</button>
+            <button id="btnReloadLocalConfig" type="button" class="mini-btn">重载本地配置</button>
+          </div>
+          <span id="configSyncStatus" role="status" class="status-msg"></span>
         </div>
         <label class="setting-row">
           <div class="setting-info">
@@ -209,6 +232,7 @@
   <script src="metrics.js"></script>
   <script src="storage.js"></script>
   <script src="spaceseven.js"></script>
+  <script src="config.js"></script>
   <script src="spaceseven-popup.js"></script>
   <script src="popup.js"></script>
 </body>

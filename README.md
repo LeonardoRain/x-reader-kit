@@ -76,26 +76,35 @@ git clone https://github.com/LeonardoRain/x-reader-kit.git
 3. 点击 **加载已解压的扩展程序（Load unpacked）**，选择本地 `x-reader-kit` 文件夹。
 4. 刷新 `x.com` 页面即可生效。建议点击工具栏拼图图标将 **X Reader Kit** 固定到地址栏右侧。
 
+### 跨浏览器 / 换账号 / 换电脑复用配置
+
+1. 在已配置好的浏览器中打开扩展弹窗，切换到「功能开关 → 跨浏览器 / 换机配置同步」，点击 **导出 `local.config.json`**（或以仓库根目录的 [`local.config.example.json`](./local.config.example.json) 为模板自建）。
+2. 将导出的 `local.config.json` 放到本仓库根目录（已在 `.gitignore` 中忽略，不会被 Git 提交）。
+3. 换到新浏览器、新 Google 账号，或将该文件带到 Windows 电脑上的同仓库目录后，重新加载扩展时会自动回填设置、SpaceSeven、Notion、AI 翻译及备注；若启用了 SpaceSeven 或自定义 AI 翻译域名，打开弹窗点一次顶部的 **一键授权启用** 即可。
+
 ---
 
 ## 目录结构与测试
 
 ```text
 x-reader-kit/
-├── manifest.json         # Manifest V3 清单与基础权限
-├── icons/                # 16 / 48 / 128px 扩展图标
+├── manifest.json             # Manifest V3 清单与基础权限
+├── local.config.example.json # 本地自动初始化配置模板（实配放 local.config.json，已 gitignore）
+├── icons/                    # 16 / 48 / 128px 扩展图标
 ├── src/
-│   ├── presets.js        # 67 位博主预置标签、分类配色与已核验粉丝数快照
-│   ├── metrics.js        # 浏览数解析、每小时流速、中位数与爆款倍数纯函数
-│   ├── filter.js         # 评论区垃圾/黄推/引流本地规则引擎
-│   ├── storage.js        # 本地存储、设置开关、热帖池与博主画像缓存
-│   ├── content.js/css    # X 页面注入逻辑、悬浮名片、内联编辑与深浅色样式
-│   ├── sites/            # 各平台取材与收藏入口
-│   ├── spaceseven*.js    # 收藏设置与按需注册
-│   └── popup.html/css/js # 备注管理 / 本地热帖 / 功能开关三合一面板
+│   ├── presets.js            # 67 位博主预置标签、分类配色与已核验粉丝数快照
+│   ├── metrics.js            # 浏览数解析、每小时流速、中位数与爆款倍数纯函数
+│   ├── filter.js             # 评论区垃圾/黄推/引流本地规则引擎
+│   ├── storage.js            # 本地存储、设置开关、热帖池与博主画像缓存
+│   ├── config.js             # local.config.json 自动初始化、全量导入导出与一键授权
+│   ├── content.js/css        # X 页面注入逻辑、悬浮名片、内联编辑与深浅色样式
+│   ├── sites/                # 各平台取材与收藏入口
+│   ├── spaceseven*.js        # 收藏设置与按需注册
+│   └── popup.html/css/js     # 备注管理 / 本地热帖 / 功能开关三合一面板
 └── tests/
-    ├── storage.test.mjs  # 备注、阅读与 Notion 原有行为
-    └── spaceseven*.mjs   # 脱敏页面、授权注册与后台消息回归
+    ├── storage.test.mjs      # 备注、阅读与 Notion 原有行为
+    ├── config.test.mjs       # 配置打包、脱敏导入导出、本地初始化与一键授权
+    └── spaceseven*.mjs       # 脱敏页面、授权注册与后台消息回归
 ```
 
 扩展运行时直接加载源码。测试另用 `linkedom` 读取页面样本，锁定的测试依赖要求 Node.js 20.19.0 或更新版本：

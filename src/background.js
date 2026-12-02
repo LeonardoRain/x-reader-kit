@@ -1,8 +1,16 @@
-importScripts("presets.js", "storage.js", "translate.js", "notion.js", "spaceseven.js");
+importScripts("presets.js", "storage.js", "translate.js", "notion.js", "spaceseven.js", "config.js");
 
 const Storage = globalThis.XAliasStorage;
 const Translate = globalThis.XReaderTranslate;
 const Notion = globalThis.XReaderNotion;
+
+for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) {
+  if (event && typeof event.addListener === "function") {
+    event.addListener(() => {
+      globalThis.XReaderConfig?.bootstrapLocalConfig?.().catch(() => {});
+    });
+  }
+}
 
 async function translateViaGoogle(text, targetLang = "zh-CN") {
   const url =

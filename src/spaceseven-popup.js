@@ -3,13 +3,13 @@
   const base = document.querySelector("#space-origin"),
     key = document.querySelector("#space-token"),
     status = document.querySelector("#space-status");
-  let current = await chrome.storage.local.get(["spaceOrigin", "spaceToken", "spaceSites"]);
   const targetField = document.querySelector("#space-target");
-  const { spaceTarget } = await chrome.storage.session.get("spaceTarget");
-  targetField.value = spaceTarget && spaceTarget.origin === current.spaceOrigin ? spaceTarget.id : "";
-  base.value = current.spaceOrigin || "";
   const boxes = [...document.querySelectorAll("[data-space-site]")];
+  const hasChromeStorage = typeof chrome !== "undefined" && chrome.storage && chrome.storage.local;
+  let current = { spaceOrigin: "", spaceToken: "", spaceSites: [] };
+
   function render() {
+    base.value = current.spaceOrigin || "";
     key.value = "";
     key.placeholder = current.spaceToken
       ? "已保存 ····" + current.spaceToken.slice(-4)
@@ -17,7 +17,32 @@
     for (const box of boxes)
       box.checked = (current.spaceSites || []).includes(box.dataset.spaceSite);
   }
-  render();
+
+  async function reload() {
+    if (!hasChromeStorage) {
+      render();
+      return;
+    }
+    current = await chrome.storage.local.get(["spaceOrigin", "spaceToken", "spaceSites"]);
+    if (chrome.storage.session) {
+      const { spaceTarget } = await chrome.storage.session.get("spaceTarget");
+      targetField.value = spaceTarget && spaceTarget.origin === current.spaceOrigin ? spaceTarget.id : "";
+    }
+    render();
+  }
+
+  globalThis.XReaderSpacePopup = { reload };
+  await reload();
+
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local") return;
+      if (changes.spaceOrigin || changes.spaceToken || changes.spaceSites) {
+        reload().catch(() => {});
+      }
+    });
+  }
+
   document.querySelector("#space-save").addEventListener("click", async () => {
     try {
       const spaceOrigin = origin(base.value);
@@ -46,6 +71,7 @@
       current = { spaceOrigin, spaceToken, spaceSites };
       render();
       status.textContent = targetId ? "已指定原单，下一次收藏会补到此单" : "已保存，请刷新已打开的平台页面";
+      globalThis.XReaderPopup?.refreshPermissionBanner?.().catch(() => {});
     } catch (err) {
       status.textContent = err.message;
     }

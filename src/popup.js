@@ -2,10 +2,16 @@
   const { CATEGORIES } = globalThis.XAliasPresets;
   const Storage = globalThis.XAliasStorage;
   const Metrics = globalThis.XReaderMetrics;
+  const Config = globalThis.XReaderConfig;
 
   const els = {
     totalCount: document.getElementById("totalCount"),
     hotCount: document.getElementById("hotCount"),
+    permissionBanner: document.getElementById("permissionBanner"),
+    permissionBannerTitle: document.getElementById("permissionBannerTitle"),
+    permissionBannerDesc: document.getElementById("permissionBannerDesc"),
+    permissionBannerStatus: document.getElementById("permissionBannerStatus"),
+    btnAuthorizeAll: document.getElementById("btnAuthorizeAll"),
     inputHandle: document.getElementById("inputHandle"),
     inputLabel: document.getElementById("inputLabel"),
     selectCategory: document.getElementById("selectCategory"),
@@ -49,7 +55,12 @@
     inputNotionSummaryProp: document.getElementById("inputNotionSummaryProp"),
     inputNotionUrlProp: document.getElementById("inputNotionUrlProp"),
     btnSaveNotionConfig: document.getElementById("btnSaveNotionConfig"),
-    notionConfigStatus: document.getElementById("notionConfigStatus")
+    notionConfigStatus: document.getElementById("notionConfigStatus"),
+    chkExportSecrets: document.getElementById("chkExportSecrets"),
+    btnExportFullConfig: document.getElementById("btnExportFullConfig"),
+    btnImportFullConfig: document.getElementById("btnImportFullConfig"),
+    btnReloadLocalConfig: document.getElementById("btnReloadLocalConfig"),
+    configSyncStatus: document.getElementById("configSyncStatus")
   };
 
   const AI_TRANSLATE_PRESETS = {
@@ -73,10 +84,16 @@
   let aliasMap = {};
   let hotPosts = [];
   let settings = { ...Storage.DEFAULT_SETTINGS };
+  let bannerHideTimer = null;
+
+  function setStatusText(el, msg, isError = false) {
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle("error", isError);
+  }
 
   function showStatus(msg, isError = false) {
-    els.statusMsg.textContent = msg;
-    els.statusMsg.classList.toggle("error", isError);
+    setStatusText(els.statusMsg, msg, isError);
     if (msg) {
       window.setTimeout(() => {
         if (els.statusMsg.textContent === msg) {
@@ -84,6 +101,58 @@
           els.statusMsg.classList.remove("error");
         }
       }, 3000);
+    }
+  }
+
+  async function refreshPermissionBanner() {
+    if (!Config || !els.permissionBanner) return;
+    if (bannerHideTimer) {
+      window.clearTimeout(bannerHideTimer);
+      bannerHideTimer = null;
+    }
+    const status = await Config.getAuthorizationStatus();
+    if (!status.needsAction) {
+      els.permissionBanner.hidden = true;
+      setStatusText(els.permissionBannerStatus, "");
+      return;
+    }
+
+    const parts = [];
+    if (status.missingOrigins.length > 0) {
+      parts.push(`${status.missingOrigins.length} 项网站权限`);
+    }
+    if (status.missingScripts.length > 0) {
+      parts.push(`${status.missingScripts.length} 个平台取材脚本`);
+    }
+    els.permissionBannerTitle.textContent = "已同步配置，待一键授权启用";
+    els.permissionBannerDesc.textContent = `需要启用 ${parts.join("和")}，点击右侧按钮一次生效。`;
+    els.btnAuthorizeAll.disabled = false;
+    els.btnAuthorizeAll.hidden = false;
+    setStatusText(els.permissionBannerStatus, "");
+    els.permissionBanner.hidden = false;
+  }
+
+  async function handleAuthorizeAll() {
+    if (!Config) return;
+    els.btnAuthorizeAll.disabled = true;
+    try {
+      const res = await Config.authorizeConfiguredPermissions();
+      if (!res.ok) {
+        setStatusText(els.permissionBannerStatus, res.error || "授权未完成，请重试", true);
+        els.btnAuthorizeAll.disabled = false;
+        return;
+      }
+      els.permissionBannerTitle.textContent = "✓ 已完成授权并启用脚本";
+      els.permissionBannerDesc.textContent = "刷新已打开的对应网站页面即可使用。";
+      els.btnAuthorizeAll.hidden = true;
+      setStatusText(els.permissionBannerStatus, "");
+      setStatusText(els.configSyncStatus, "✓ 已完成网站授权与脚本注册");
+      bannerHideTimer = window.setTimeout(() => {
+        refreshPermissionBanner().catch(() => {});
+      }, 1800);
+    } catch (err) {
+      setStatusText(els.permissionBannerStatus, err.message || "授权失败", true);
+      els.btnAuthorizeAll.disabled = false;
     }
   }
 
@@ -330,37 +399,150 @@
     }
   }
 
-  function handleExport() {
-    const json = Storage.exportAliasesJson(aliasMap);
+  function downloadJsonFile(filename, json) {
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `x-reader-kit-aliases-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    showStatus("已导出 JSON 备份文件");
+  }
+
+  function handleExport() {
+    const json = Storage.exportAliasesJson(aliasMap);
+    downloadJsonFile(`x-reader-kit-aliases-${new Date().toISOString().slice(0, 10)}.json`, json);
+    showStatus("已导出备注 JSON 备份（不含令牌）");
+  }
+
+  async function handleExportFullConfig() {
+    if (!Config) return;
+    try {
+      const includeSecrets = Boolean(els.chkExportSecrets?.checked);
+      let space = { origin: "", token: "", sites: [] };
+      if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+        const stored = await chrome.storage.local.get(["spaceOrigin", "spaceToken", "spaceSites"]);
+        space = {
+          origin: stored.spaceOrigin || "",
+          token: stored.spaceToken || "",
+          sites: stored.spaceSites || []
+        };
+      }
+      const json = Config.exportConfigJson({
+        settings,
+        spaceseven: space,
+        aliases: aliasMap,
+        includeSecrets
+      });
+      const filename = includeSecrets
+        ? "local.config.json"
+        : `x-reader-kit-config-no-secrets-${new Date().toISOString().slice(0, 10)}.json`;
+      downloadJsonFile(filename, json);
+      setStatusText(
+        els.configSyncStatus,
+        includeSecrets
+          ? "已导出 local.config.json，放到项目根目录即可跨浏览器自动初始化"
+          : "已导出脱敏配置 JSON（不含令牌与 API Key）"
+      );
+    } catch (err) {
+      setStatusText(els.configSyncStatus, err.message || "导出配置失败", true);
+    }
+  }
+
+  async function reloadAllViews() {
+    [aliasMap, hotPosts, settings] = await Promise.all([
+      Storage.loadAliases(),
+      Storage.loadHotPosts(),
+      Storage.loadSettings()
+    ]);
+    renderAliasList();
+    renderHotList();
+    renderSettings();
+    await globalThis.XReaderSpacePopup?.reload?.();
+    await refreshPermissionBanner();
   }
 
   async function handleImportFile(file) {
     if (!file) return;
     try {
       const text = await file.text();
-      const incoming = Storage.parseImportedJson(text);
-      const merged = Storage.mergeAliases(aliasMap, incoming, true);
-      aliasMap = await Storage.saveAliases(merged);
-      renderAliasList();
-      showStatus(`成功导入 ${Object.keys(incoming).length} 条备注`);
+      if (!Config) {
+        const incoming = Storage.parseImportedJson(text);
+        const merged = Storage.mergeAliases(aliasMap, incoming, true);
+        aliasMap = await Storage.saveAliases(merged);
+        renderAliasList();
+        showStatus(`成功导入 ${Object.keys(incoming).length} 条备注`);
+        return;
+      }
+
+      const parsed = Config.parseConfigJson(text);
+      if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+        await Config.applyParsedConfig(parsed);
+        await reloadAllViews();
+      } else {
+        const merged = Config.computeMergedState(
+          { settings, aliases: aliasMap },
+          parsed
+        );
+        settings = merged.settings;
+        if (merged.aliases) aliasMap = merged.aliases;
+        renderAliasList();
+        renderSettings();
+      }
+
+      if (parsed.kind === "aliases") {
+        const msg = `成功导入 ${Object.keys(parsed.aliases).length} 条备注`;
+        showStatus(msg);
+        setStatusText(els.configSyncStatus, msg);
+      } else {
+        const importedParts = [];
+        if (parsed.hasSettings) importedParts.push("功能设置");
+        if (parsed.hasSpaceSeven) importedParts.push("SpaceSeven");
+        if (parsed.hasAliases && parsed.aliases && Object.keys(parsed.aliases).length > 0) {
+          importedParts.push(`${Object.keys(parsed.aliases).length} 条备注`);
+        }
+        const msg = `已导入配置（${importedParts.join(" / ") || "已更新"}）`;
+        showStatus(msg);
+        setStatusText(els.configSyncStatus, msg);
+      }
     } catch (err) {
-      showStatus(err.message || "导入失败", true);
+      const msg = err.message || "导入失败";
+      showStatus(msg, true);
+      setStatusText(els.configSyncStatus, msg, true);
     } finally {
       els.fileImport.value = "";
     }
   }
 
+  async function handleReloadLocalConfig() {
+    if (!Config) return;
+    try {
+      const res = await Config.bootstrapLocalConfig({ force: true });
+      if (res.status === "missing") {
+        setStatusText(els.configSyncStatus, "未在扩展根目录找到 local.config.json", true);
+        return;
+      }
+      if (res.status === "invalid") {
+        setStatusText(els.configSyncStatus, `local.config.json 格式错误：${res.error}`, true);
+        return;
+      }
+      if (res.status === "applied") {
+        await reloadAllViews();
+        setStatusText(els.configSyncStatus, "✓ 已从 local.config.json 重载配置");
+        return;
+      }
+      setStatusText(els.configSyncStatus, "当前环境不支持读取本地配置文件", true);
+    } catch (err) {
+      setStatusText(els.configSyncStatus, err.message || "重载本地配置失败", true);
+    }
+  }
+
   async function init() {
+    globalThis.XReaderPopup = { refreshPermissionBanner };
     initTabs();
     populateCategorySelects();
+
+    const bootResult = Config ? await Config.bootstrapLocalConfig().catch(() => null) : null;
 
     [aliasMap, hotPosts, settings] = await Promise.all([
       Storage.loadAliases(),
@@ -371,6 +553,13 @@
     renderAliasList();
     renderHotList();
     renderSettings();
+    if (bootResult?.status === "applied") {
+      await globalThis.XReaderSpacePopup?.reload?.();
+      setStatusText(els.configSyncStatus, "✓ 已自动加载 local.config.json");
+    } else if (bootResult?.status === "invalid") {
+      setStatusText(els.configSyncStatus, `local.config.json 解析失败：${bootResult.error}`, true);
+    }
+    await refreshPermissionBanner();
 
     els.btnSave.addEventListener("click", handleSave);
     els.inputLabel.addEventListener("keydown", (e) => { if (e.key === "Enter") handleSave(); });
@@ -380,6 +569,10 @@
     els.btnExport.addEventListener("click", handleExport);
     els.btnImport.addEventListener("click", () => els.fileImport.click());
     els.fileImport.addEventListener("change", (e) => handleImportFile(e.target.files[0]));
+    els.btnAuthorizeAll?.addEventListener("click", handleAuthorizeAll);
+    els.btnExportFullConfig?.addEventListener("click", handleExportFullConfig);
+    els.btnImportFullConfig?.addEventListener("click", () => els.fileImport.click());
+    els.btnReloadLocalConfig?.addEventListener("click", handleReloadLocalConfig);
     els.btnMergePresets.addEventListener("click", async () => {
       aliasMap = await Storage.mergePresetsIntoStorage(false);
       renderAliasList();
@@ -496,6 +689,7 @@
       els.translateConfigStatus.classList.remove("error");
       els.translateConfigStatus.textContent =
         provider === "ai" ? `已切换为 AI 精翻 (${aiModel})` : "已保存（默认 Google 免费翻译）";
+      refreshPermissionBanner().catch(() => {});
     });
   }
 

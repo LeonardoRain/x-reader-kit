@@ -510,3 +510,63 @@ body {
   justify-content: space-between;
   gap: 8px;
 }
+
+.permission-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: #eff6ff;
+  border-bottom: 1px solid #bfdbfe;
+}
+
+.permission-banner[hidden] {
+  display: none;
+}
+
+.permission-banner-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.permission-banner-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+
+.permission-banner-desc {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.sync-secret-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.sync-secret-toggle input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: #0284c7;
+  flex-shrink: 0;
+}
+
+.sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sync-actions .mini-btn {
+  padding: 6px 9px;
+}

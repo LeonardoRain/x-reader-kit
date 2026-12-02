@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "includeSecrets": true,
+  "settings": {
+    "enableAliasBadges": true,
+    "enableTranslate": true,
+    "enableNotionClip": true,
+    "enableCleanSidebar": true,
+    "enableAdFilter": true,
+    "enableVelocity": true,
+    "enableProfileInsights": true,
+    "enableCommentFilter": true,
+    "enableHotPostCapture": true,
+    "primaryColumnWidthPercent": 150,
+    "translateProvider": "google",
+    "aiBaseUrl": "https://api.openai.com/v1",
+    "aiModel": "gpt-4o-mini",
+    "aiApiKey": "",
+    "notionToken": "",
+    "notionTargetId": "",
+    "notionParentType": "page",
+    "notionTitleProp": "Name",
+    "notionSummaryProp": "",
+    "notionUrlProp": ""
+  },
+  "spaceseven": {
+    "origin": "",
+    "token": "",
+    "sites": []
+  },
+  "aliases": {}
+}
