@@ -593,6 +593,166 @@ html.x-alias-dark .x-reader-translate-error {
   color: #fca5a5;
 }
 
+.x-reader-translate-btn[hidden],
+.x-reader-article-trans[hidden] {
+  display: none !important;
+}
+
+.x-reader-translate-sub-btn {
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #047857;
+}
+
+.x-reader-translate-sub-btn:hover {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+html.x-alias-dark .x-reader-translate-sub-btn {
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.32);
+}
+
+html.x-alias-dark .x-reader-translate-sub-btn:hover {
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.x-reader-translate-stop-btn {
+  border-color: rgba(239, 68, 68, 0.38);
+  color: #dc2626;
+}
+
+.x-reader-translate-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.6);
+}
+
+html.x-alias-dark .x-reader-translate-stop-btn {
+  color: #fca5a5;
+  border-color: rgba(252, 165, 165, 0.34);
+}
+
+/* X Article inline paragraph-by-paragraph translation */
+.x-reader-article-trans {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-weight: 400;
+}
+
+.x-reader-article-trans-title {
+  margin-top: 8px;
+  margin-bottom: 10px;
+  padding: 6px 12px;
+  border-left: 3px solid #1d9bf0;
+  border-radius: 6px;
+  background: rgba(29, 155, 240, 0.06);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #0f1419;
+}
+
+html.x-alias-dark .x-reader-article-trans-title {
+  background: rgba(56, 189, 248, 0.09);
+  border-left-color: #38bdf8;
+  color: #e7e9ea;
+}
+
+.x-reader-article-trans-heading {
+  margin-top: 6px;
+  margin-bottom: 6px;
+  padding-left: 10px;
+  border-left: 3px solid #1d9bf0;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #0f1419;
+}
+
+html.x-alias-dark .x-reader-article-trans-heading {
+  border-left-color: #38bdf8;
+  color: #f1f5f9;
+}
+
+.x-reader-article-trans-paragraph,
+.x-reader-article-trans-list-item,
+.x-reader-article-trans-blockquote {
+  margin-top: 6px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-left: 2px solid rgba(29, 155, 240, 0.65);
+  border-radius: 6px;
+  background: rgba(29, 155, 240, 0.05);
+  font-size: 15px;
+  line-height: 1.65;
+  color: #334155;
+}
+
+html.x-alias-dark .x-reader-article-trans-paragraph,
+html.x-alias-dark .x-reader-article-trans-list-item,
+html.x-alias-dark .x-reader-article-trans-blockquote {
+  background: rgba(56, 189, 248, 0.07);
+  border-left-color: rgba(56, 189, 248, 0.6);
+  color: #cbd5e1;
+}
+
+.x-reader-article-trans-blockquote {
+  border-left-color: rgba(139, 92, 246, 0.7);
+  background: rgba(139, 92, 246, 0.05);
+}
+
+html.x-alias-dark .x-reader-article-trans-blockquote {
+  border-left-color: rgba(167, 139, 250, 0.65);
+  background: rgba(139, 92, 246, 0.08);
+}
+
+/* Chinese-only reading mode for X Articles */
+.x-reader-article-zh-only [data-x-reader-title-translated="true"] {
+  display: none !important;
+}
+
+.x-reader-article-zh-only [data-x-reader-translated="true"] > :not([data-x-reader-el]) {
+  display: none !important;
+}
+
+.x-reader-article-zh-only .x-reader-article-trans-title {
+  padding: 0;
+  border-left: none;
+  background: transparent;
+}
+
+.x-reader-article-zh-only .x-reader-article-trans-heading {
+  padding-left: 0;
+  border-left: none;
+}
+
+.x-reader-article-zh-only .x-reader-article-trans-paragraph,
+.x-reader-article-zh-only .x-reader-article-trans-list-item {
+  padding: 0;
+  margin-top: 0;
+  border-left: none;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1.75;
+  color: #0f1419;
+}
+
+html.x-alias-dark .x-reader-article-zh-only .x-reader-article-trans-title {
+  background: transparent;
+  color: #e7e9ea;
+}
+
+html.x-alias-dark .x-reader-article-zh-only .x-reader-article-trans-heading {
+  color: #f1f5f9;
+}
+
+html.x-alias-dark .x-reader-article-zh-only .x-reader-article-trans-paragraph,
+html.x-alias-dark .x-reader-article-zh-only .x-reader-article-trans-list-item {
+  background: transparent;
+  color: #e7e9ea;
+}
+
 /* Action row (Translate + Clip to Notion) */
 .x-reader-action-row {
   display: flex;

@@ -12,12 +12,29 @@ for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) {
   }
 }
 
+const TWEET_TRANSLATE_SYSTEM_PROMPT =
+  "你是一位精通 AI 与软件工程的专业译者。请将用户的 X (Twitter) 推文自然准确地翻译为简体中文，保留专业术语、代码标识符和 @提及，不要添加额外解释。";
+
+const ARTICLE_BATCH_SYSTEM_PROMPT =
+  "你是一位精通科技、商业与软件工程的专业译者。输入包含多个以 <<<SEG_编号>>> 标记分隔的英文长文章段落。\n" +
+  "请严格按原编号顺序逐段翻译为自然流畅、信达雅的简体中文，并遵守：\n" +
+  "1. 保留每个 <<<SEG_i>>> 标记独占一行，紧跟该段译文，不得合并、拆分、遗漏或改写标记；\n" +
+  "2. 保留专有名词、产品名、代码标识符、URL 和 @提及；\n" +
+  "3. 保留段落内部原有的换行结构，不要添加任何多余前言、注释或 Markdown 代码围栏。";
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function translateViaGoogle(text, targetLang = "zh-CN") {
   const url =
     "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto" +
     `&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
 
-  const res = await fetch(url, { method: "GET" });
+  const res = await fetch(url, {
+    method: "GET",
+    signal: AbortSignal.timeout(20000)
+  });
   if (!res.ok) {
     throw new Error(`Google 翻译请求失败 (HTTP ${res.status})`);
   }
@@ -28,7 +45,23 @@ async function translateViaGoogle(text, targetLang = "zh-CN") {
   };
 }
 
-async function translateViaAI(text, config) {
+async function translateViaGoogleChunked(text, targetLang = "zh-CN") {
+  const chunks = Translate.chunkTextByLength(text, 1200);
+  if (chunks.length <= 1) {
+    return translateViaGoogle(chunks[0] || text, targetLang);
+  }
+  const translatedParts = [];
+  for (const chunk of chunks) {
+    const res = await translateViaGoogle(chunk, targetLang);
+    translatedParts.push(res.translated);
+  }
+  return {
+    translated: translatedParts.join("\n\n"),
+    providerLabel: "Google 翻译"
+  };
+}
+
+async function callAIChatCompletion(messages, config, { retryOn429 = false, timeoutMs = 45000 } = {}) {
   const baseUrl = (config.aiBaseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const model = config.aiModel || "gpt-4o-mini";
   const apiKey = (config.aiApiKey || "").trim();
@@ -36,37 +69,147 @@ async function translateViaAI(text, config) {
     throw new Error("未配置 AI API Key，请先在扩展设置中填写或切换回免费翻译");
   }
 
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [
-        {
-          role: "system",
-          content:
-            "你是一位精通 AI 与软件工程的专业译者。请将用户的 X (Twitter) 推文自然准确地翻译为简体中文，保留专业术语、代码标识符和 @提及，不要添加额外解释。"
-        },
-        { role: "user", content: text }
-      ]
-    })
-  });
+  const doRequest = () =>
+    fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        messages
+      })
+    });
+
+  let res = await doRequest();
+  if (res.status === 429 && retryOn429) {
+    await sleep(1500);
+    res = await doRequest();
+  }
 
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`AI API Key 无效或无权限 (HTTP ${res.status})`);
+    }
+    if (res.status === 429) {
+      throw new Error("AI 接口触发频率限制 (HTTP 429)，请稍后重试未译段落");
+    }
     throw new Error(`AI 翻译接口请求失败 (HTTP ${res.status})`);
   }
+
   const data = await res.json();
-  const translated = data?.choices?.[0]?.message?.content?.trim();
-  if (!translated) {
+  const content = data?.choices?.[0]?.message?.content?.trim();
+  if (!content) {
     throw new Error("AI 接口未返回有效译文");
   }
+  return { content, model };
+}
+
+async function translateViaAI(text, config) {
+  const { content, model } = await callAIChatCompletion(
+    [
+      { role: "system", content: TWEET_TRANSLATE_SYSTEM_PROMPT },
+      { role: "user", content: text }
+    ],
+    config,
+    { retryOn429: true }
+  );
   return {
-    translated,
+    translated: content,
     providerLabel: `AI 精翻 (${model})`
+  };
+}
+
+async function translateViaAIChunked(text, config) {
+  const chunks = Translate.chunkTextByLength(text, 2500);
+  if (chunks.length <= 1) {
+    return translateViaAI(chunks[0] || text, config);
+  }
+  const translatedParts = [];
+  let providerLabel = `AI 精翻 (${config.aiModel || "gpt-4o-mini"})`;
+  for (const chunk of chunks) {
+    const res = await translateViaAI(chunk, config);
+    providerLabel = res.providerLabel;
+    translatedParts.push(res.translated);
+  }
+  return {
+    translated: translatedParts.join("\n\n"),
+    providerLabel
+  };
+}
+
+async function translateBatchViaAI(items, config) {
+  const prompt = Translate.formatBatchPrompt(items);
+  const { content, model } = await callAIChatCompletion(
+    [
+      { role: "system", content: ARTICLE_BATCH_SYSTEM_PROMPT },
+      { role: "user", content: prompt }
+    ],
+    config,
+    { retryOn429: true, timeoutMs: 45000 }
+  );
+
+  const translations = Translate.parseBatchTranslation(content, items.length);
+  for (let i = 0; i < items.length; i++) {
+    if (!translations[i]) {
+      const single = await translateViaAIChunked(items[i].text, config);
+      translations[i] = single.translated;
+    }
+  }
+
+  return {
+    translations,
+    providerLabel: `AI 精翻 (${model})`,
+    provider: "ai"
+  };
+}
+
+async function mapWithConcurrency(list, limit, worker) {
+  const results = new Array(list.length);
+  let cursor = 0;
+  const run = async () => {
+    while (cursor < list.length) {
+      const idx = cursor++;
+      results[idx] = await worker(list[idx], idx);
+    }
+  };
+  const workers = Array.from({ length: Math.min(limit, list.length) }, () => run());
+  await Promise.all(workers);
+  return results;
+}
+
+async function translateBatchViaGoogle(items, targetLang = "zh-CN") {
+  const noInternalNewlines = items.every((item) => !item.text.includes("\n"));
+  const joined = items.map((item) => item.text).join("\n\n");
+
+  if (noInternalNewlines && joined.length <= 1000) {
+    try {
+      const single = await translateViaGoogle(joined, targetLang);
+      const parts = single.translated.split(/\n{2,}/).map((s) => s.trim());
+      if (parts.length === items.length && parts.every(Boolean)) {
+        return {
+          translations: parts,
+          providerLabel: "Google 翻译",
+          provider: "google"
+        };
+      }
+    } catch {
+      // Fall back to per-item translation below
+    }
+  }
+
+  const translations = await mapWithConcurrency(items, 3, async (item) => {
+    const res = await translateViaGoogleChunked(item.text, targetLang);
+    return res.translated;
+  });
+
+  return {
+    translations,
+    providerLabel: "Google 翻译",
+    provider: "google"
   };
 }
 
@@ -221,7 +364,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "X_READER_TRANSLATE") {
     (async () => {
       try {
-        const text = typeof message.text === "string" ? message.text.trim().slice(0, 4000) : "";
+        const text = typeof message.text === "string" ? message.text.trim().slice(0, 60000) : "";
         if (!text) {
           sendResponse({ ok: false, error: "待翻译文本为空" });
           return;
@@ -229,13 +372,44 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const settings = await Storage.loadSettings();
         let result;
         if (settings.translateProvider === "ai" && settings.aiApiKey) {
-          result = await translateViaAI(text, settings);
+          result = await translateViaAIChunked(text, settings);
         } else {
-          result = await translateViaGoogle(text, "zh-CN");
+          result = await translateViaGoogleChunked(text, "zh-CN");
         }
         sendResponse({ ok: true, ...result });
       } catch (err) {
         sendResponse({ ok: false, error: err.message || "翻译失败" });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === "X_READER_TRANSLATE_BATCH") {
+    (async () => {
+      try {
+        if (chrome.runtime?.id && _sender?.id !== chrome.runtime.id) {
+          throw new Error("无效的翻译请求");
+        }
+        const rawItems = Array.isArray(message.items) ? message.items : [];
+        if (rawItems.length === 0 || rawItems.length > 30) {
+          throw new Error("批量翻译段落数量无效（需 1-30 段）");
+        }
+        const items = rawItems
+          .map((item) => ({
+            text: String(item?.text || "").trim().slice(0, 8000)
+          }))
+          .filter((item) => item.text.length > 0);
+        if (items.length !== rawItems.length) {
+          throw new Error("批量翻译中包含空段落");
+        }
+        const settings = await Storage.loadSettings();
+        const result =
+          settings.translateProvider === "ai" && settings.aiApiKey
+            ? await translateBatchViaAI(items, settings)
+            : await translateBatchViaGoogle(items, "zh-CN");
+        sendResponse({ ok: true, ...result });
+      } catch (err) {
+        sendResponse({ ok: false, error: err.message || "批量翻译失败" });
       }
     })();
     return true;

@@ -33,6 +33,10 @@
 
   // In-memory translation cache (tweetText -> { translated, providerLabel })
   const translationCache = new Map();
+  // In-memory X Article translation cache (articleKey -> { byIndex: Map<number, string>, providerLabel, mode })
+  const articleTranslationCache = new Map();
+  // Active X Article translation job state keyed by articleReadView element
+  const articleJobState = new WeakMap();
   // In-memory Notion clipped cache (tweetUrl -> notionPageUrl)
   const notionClippedCache = new Map();
 
@@ -477,12 +481,318 @@
     return urls;
   }
 
-  function renderTweetActions(article, tweetTextEl, rawText, data) {
+  function findDirectChildTransNode(el) {
+    const children = el ? el.children : [];
+    for (let i = 0; i < children.length; i++) {
+      if (children[i].dataset && children[i].dataset.xReaderEl === "article-trans") {
+        return children[i];
+      }
+    }
+    return null;
+  }
+
+  function renderBlockTranslation(block, translatedText) {
+    if (!block || !block.element || !translatedText) return;
+    isMutating = true;
+    try {
+      let transNode = null;
+      if (block.kind === "title") {
+        const next = block.element.nextElementSibling;
+        if (next && next.dataset && next.dataset.xReaderEl === "article-trans") {
+          transNode = next;
+        } else if (block.element.parentElement) {
+          transNode = document.createElement("div");
+          transNode.className = "x-reader-article-trans x-reader-article-trans-title";
+          transNode.dataset.xReaderEl = "article-trans";
+          block.element.parentElement.insertBefore(transNode, block.element.nextSibling);
+        }
+        block.element.dataset.xReaderTitleTranslated = "true";
+      } else {
+        transNode = findDirectChildTransNode(block.element);
+        if (!transNode) {
+          transNode = document.createElement("div");
+          transNode.className = `x-reader-article-trans x-reader-article-trans-${block.kind}`;
+          transNode.dataset.xReaderEl = "article-trans";
+          block.element.appendChild(transNode);
+        }
+        block.element.dataset.xReaderTranslated = "true";
+      }
+      if (transNode) {
+        transNode.textContent = translatedText;
+      }
+    } finally {
+      isMutating = false;
+    }
+  }
+
+  function applyArticleVisibility(articleReadView, mode) {
+    if (!articleReadView) return;
+    isMutating = true;
+    try {
+      const nodes = articleReadView.querySelectorAll('[data-x-reader-el="article-trans"]');
+      for (const node of nodes) {
+        node.hidden = mode === "hidden";
+      }
+      articleReadView.classList.toggle("x-reader-article-zh-only", mode === "zh-only");
+    } finally {
+      isMutating = false;
+    }
+  }
+
+  function sendTranslateBatch(items) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: "X_READER_TRANSLATE_BATCH", items },
+        (response) => {
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, error: "扩展后台未响应，请刷新页面后重试" });
+            return;
+          }
+          resolve(response || { ok: false, error: "未知错误" });
+        }
+      );
+    });
+  }
+
+  function syncCachedArticleBlocks(articleReadView, blocks, cache) {
+    if (!articleReadView || !cache || cache.byIndex.size === 0) return;
+    for (const block of blocks) {
+      const translated = cache.byIndex.get(block.index);
+      if (translated) {
+        renderBlockTranslation(block, translated);
+      }
+    }
+    applyArticleVisibility(articleReadView, cache.mode);
+  }
+
+  function renderArticleTranslationControls({
+    wrap,
+    btnRow,
+    statusTip,
+    articleReadView,
+    articleData,
+    articleKey
+  }) {
+    let cache = articleTranslationCache.get(articleKey);
+    if (!cache) {
+      cache = { byIndex: new Map(), providerLabel: "", mode: "bilingual" };
+      articleTranslationCache.set(articleKey, cache);
+    }
+
+    let job = articleJobState.get(articleReadView);
+    if (!job) {
+      job = { running: false, cancelled: false, completedBatches: 0, totalBatches: 0, lastError: "" };
+      articleJobState.set(articleReadView, job);
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "x-reader-translate-btn";
+
+    const modeBtn = document.createElement("button");
+    modeBtn.type = "button";
+    modeBtn.className = "x-reader-translate-btn x-reader-translate-sub-btn";
+
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "x-reader-translate-btn x-reader-translate-stop-btn";
+    stopBtn.textContent = "停止";
+
+    const syncControlsUI = () => {
+      const totalBlocks = (Translate.extractArticleBlocks(articleReadView).blocks || articleData.blocks).length;
+      const translatedCount = cache.byIndex.size;
+      const hasAny = translatedCount > 0;
+      const allDone = totalBlocks > 0 && translatedCount >= totalBlocks;
+
+      if (job.running) {
+        btn.disabled = true;
+        btn.textContent = `翻译中 (${job.completedBatches}/${job.totalBatches})...`;
+        stopBtn.hidden = false;
+        stopBtn.disabled = false;
+        modeBtn.hidden = !hasAny || cache.mode === "hidden";
+      } else {
+        btn.disabled = false;
+        stopBtn.hidden = true;
+        if (!hasAny) {
+          btn.textContent = job.lastError ? "重试翻译" : "译 · 翻译全文";
+          modeBtn.hidden = true;
+        } else if (!allDone && (job.lastError || job.cancelled)) {
+          btn.textContent = cache.mode === "hidden" ? "译 · 展开译文" : "重试未译段落";
+          modeBtn.hidden = cache.mode === "hidden";
+        } else {
+          btn.textContent = cache.mode === "hidden" ? "译 · 展开译文" : "收起译文";
+          modeBtn.hidden = cache.mode === "hidden";
+        }
+      }
+
+      if (!modeBtn.hidden) {
+        modeBtn.textContent = cache.mode === "zh-only" ? "双语对照" : "仅看译文";
+        if (cache.providerLabel) {
+          modeBtn.title = `当前译文来源：${cache.providerLabel}`;
+        }
+      }
+
+      if (job.lastError && !job.running) {
+        statusTip.textContent = `部分段落翻译失败：${job.lastError}`;
+        statusTip.classList.add("error");
+        statusTip.hidden = false;
+      } else if (!job.lastError) {
+        statusTip.hidden = true;
+        statusTip.classList.remove("error");
+      }
+    };
+
+    const runArticleTranslation = async () => {
+      if (job.running) return;
+      const latest = Translate.extractArticleBlocks(articleReadView);
+      const allBlocks = latest.blocks.length > 0 ? latest.blocks : articleData.blocks;
+      const pending = allBlocks.filter((b) => !cache.byIndex.has(b.index));
+
+      if (pending.length === 0) {
+        if (cache.mode === "hidden") cache.mode = "bilingual";
+        syncCachedArticleBlocks(articleReadView, allBlocks, cache);
+        syncControlsUI();
+        return;
+      }
+
+      const useAI = settings.translateProvider === "ai" && Boolean((settings.aiApiKey || "").trim());
+      const batchOpts = useAI ? { maxChars: 2200, maxItems: 20 } : { maxChars: 900, maxItems: 10 };
+      const batches = Translate.batchBlocks(pending, batchOpts);
+
+      job.running = true;
+      job.cancelled = false;
+      job.completedBatches = 0;
+      job.totalBatches = batches.length;
+      job.lastError = "";
+      wrap.dataset.xReaderBusy = "true";
+      if (cache.mode === "hidden") {
+        cache.mode = "bilingual";
+      }
+      syncCachedArticleBlocks(articleReadView, allBlocks, cache);
+      syncControlsUI();
+
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < batches.length && !job.cancelled) {
+          const batchIdx = cursor++;
+          const batch = batches[batchIdx];
+          const res = await sendTranslateBatch(batch.map((b) => ({ text: b.text })));
+          if (job.cancelled) break;
+
+          if (res && res.ok && Array.isArray(res.translations)) {
+            if (res.providerLabel) cache.providerLabel = res.providerLabel;
+            for (let j = 0; j < batch.length; j++) {
+              const t = res.translations[j];
+              if (typeof t === "string" && t.trim()) {
+                cache.byIndex.set(batch[j].index, t.trim());
+                renderBlockTranslation(batch[j], t.trim());
+              }
+            }
+            applyArticleVisibility(articleReadView, cache.mode);
+          } else if (!job.lastError) {
+            job.lastError = (res && res.error) || "未知错误";
+          }
+
+          job.completedBatches++;
+          syncControlsUI();
+        }
+      };
+
+      try {
+        const concurrency = Math.min(2, batches.length);
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      } finally {
+        job.running = false;
+        delete wrap.dataset.xReaderBusy;
+        syncControlsUI();
+      }
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (job.running) return;
+
+      const latest = Translate.extractArticleBlocks(articleReadView);
+      const allBlocks = latest.blocks.length > 0 ? latest.blocks : articleData.blocks;
+      const hasAny = cache.byIndex.size > 0;
+      const allDone = allBlocks.length > 0 && cache.byIndex.size >= allBlocks.length;
+
+      if (hasAny && cache.mode === "hidden") {
+        cache.mode = "bilingual";
+        syncCachedArticleBlocks(articleReadView, allBlocks, cache);
+        syncControlsUI();
+        return;
+      }
+
+      if (hasAny && allDone && !job.lastError) {
+        cache.mode = "hidden";
+        applyArticleVisibility(articleReadView, "hidden");
+        syncControlsUI();
+        return;
+      }
+
+      if (hasAny && !allDone && !job.lastError && !job.cancelled) {
+        cache.mode = "hidden";
+        applyArticleVisibility(articleReadView, "hidden");
+        syncControlsUI();
+        return;
+      }
+
+      runArticleTranslation();
+    });
+
+    modeBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      cache.mode = cache.mode === "zh-only" ? "bilingual" : "zh-only";
+      applyArticleVisibility(articleReadView, cache.mode);
+      syncControlsUI();
+    });
+
+    stopBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!job.running) return;
+      job.cancelled = true;
+      stopBtn.disabled = true;
+      stopBtn.textContent = "已停止";
+    });
+
+    btnRow.appendChild(btn);
+    btnRow.appendChild(modeBtn);
+    btnRow.appendChild(stopBtn);
+
+    if (cache.byIndex.size > 0) {
+      syncCachedArticleBlocks(articleReadView, articleData.blocks, cache);
+    }
+    syncControlsUI();
+  }
+
+  function renderTweetActions(article, tweetTextEl, rawText, data, articleInfo = null) {
     const existingWrap = article.querySelector("[data-x-reader-el='translate-wrap']");
+    if (existingWrap && existingWrap.dataset.xReaderBusy === "true") {
+      return;
+    }
+
+    const articleReadView = articleInfo?.articleReadView || null;
+    const articleData = articleInfo?.articleData || null;
+    const isArticle = Boolean(articleReadView && articleData && articleData.blocks.length > 0);
+    const articleKey = data?.url || (articleData?.titleText || "").slice(0, 80);
+    const sourceTextForDetect = isArticle ? articleData.fullText : rawText;
+
     const showTranslate = Boolean(
-      settings.enableTranslate && tweetTextEl && Translate && Translate.needsTranslation(rawText)
+      settings.enableTranslate &&
+        (isArticle || tweetTextEl) &&
+        Translate &&
+        Translate.needsTranslation(sourceTextForDetect)
     );
-    const showNotion = Boolean(settings.enableNotionClip && data && data.url && (rawText || article.querySelector('img[src*="pbs.twimg.com/media/"]')));
+    const showNotion = Boolean(
+      settings.enableNotionClip &&
+        data &&
+        data.url &&
+        (sourceTextForDetect || article.querySelector('img[src*="pbs.twimg.com/media/"]'))
+    );
 
     const showSpace = spaceEnabled && data?.url;
     if (!showSpace && !showTranslate && !showNotion) {
@@ -490,8 +800,15 @@
       return;
     }
 
-    const sig = `${showSpace ? 1 : 0}|${showTranslate ? 1 : 0}|${showNotion ? 1 : 0}|${rawText.length}|${data.url || ""}`;
+    const sig = `${isArticle ? 1 : 0}|${showSpace ? 1 : 0}|${showTranslate ? 1 : 0}|${showNotion ? 1 : 0}|${isArticle ? articleData.blocks.length : rawText.length}|${data.url || ""}`;
     if (existingWrap && existingWrap.dataset.xReaderSig === sig) {
+      if (isArticle && showTranslate) {
+        const cache = articleTranslationCache.get(articleKey);
+        const job = articleJobState.get(articleReadView);
+        if (cache && cache.byIndex.size > 0 && !job?.running) {
+          syncCachedArticleBlocks(articleReadView, articleData.blocks, cache);
+        }
+      }
       return;
     }
     if (existingWrap) existingWrap.remove();
@@ -512,7 +829,16 @@
     statusTip.className = "x-reader-clip-tip";
     statusTip.hidden = true;
 
-    if (showTranslate) {
+    if (showTranslate && isArticle) {
+      renderArticleTranslationControls({
+        wrap,
+        btnRow,
+        statusTip,
+        articleReadView,
+        articleData,
+        articleKey
+      });
+    } else if (showTranslate) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "x-reader-translate-btn";
@@ -625,14 +951,26 @@
         statusTip.hidden = true;
 
         const aliasEntry = aliasMap[data.handle];
-        const cachedTrans = translationCache.get(rawText);
+        let clipTranslated = "";
+        if (isArticle) {
+          const artCache = articleTranslationCache.get(articleKey);
+          if (artCache && artCache.byIndex.size > 0) {
+            clipTranslated = articleData.blocks
+              .map((b) => artCache.byIndex.get(b.index))
+              .filter(Boolean)
+              .join("\n\n");
+          }
+        } else {
+          const cachedTrans = translationCache.get(rawText);
+          clipTranslated = cachedTrans ? cachedTrans.translated : "";
+        }
         const clipPayload = {
           url: data.url,
           handle: data.handle,
           authorName: data.authorName,
           aliasLabel: aliasEntry ? aliasEntry.label : "",
-          text: rawText,
-          translated: cachedTrans ? cachedTrans.translated : "",
+          text: isArticle ? articleData.fullText : rawText,
+          translated: clipTranslated,
           publishedAt: data.timestampMs ? new Date(data.timestampMs).toLocaleString("zh-CN") : "",
           viewsText: data.views ? Metrics.formatCompactNumber(data.views) : "",
           images: extractTweetImages(article)
@@ -701,10 +1039,15 @@
     const data = extractTweetMetrics(article);
     if (!data || !data.userNameEl) return;
 
-    // 0. Inline translation & Clip-to-Notion action bar
+    // 0. Inline translation & Clip-to-Notion action bar (normal tweets + X Articles)
     const tweetTextEl = article.querySelector('[data-testid="tweetText"]');
     const rawTweetText = tweetTextEl ? (tweetTextEl.innerText || "").trim() : "";
-    renderTweetActions(article, tweetTextEl, rawTweetText, data);
+    const articleReadView = article.querySelector('[data-testid="twitterArticleReadView"]');
+    const articleData =
+      articleReadView && Translate && typeof Translate.extractArticleBlocks === "function"
+        ? Translate.extractArticleBlocks(articleReadView)
+        : null;
+    renderTweetActions(article, tweetTextEl, rawTweetText, data, { articleReadView, articleData });
 
     // 1. Velocity & Viral Multiple badges
     const existingMetric = data.userNameEl.querySelector("[data-x-reader-el='metric']");
